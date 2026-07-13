@@ -1,15 +1,50 @@
-# CRONOTRETA
+<p align="center">
+  <img src="app/static/assets/logo-cronotreta-final.png" alt="CRONOTRETA" width="420">
+</p>
 
-**Ideias antigas. Máquinas locais. Discussões infinitas.**
+<h1 align="center">CRONOTRETA</h1>
 
-CRONOTRETA é um jogo narrativo local em que interpretações ficcionais de
-figuras mitológicas, religiosas, filosóficas e científicas debatem um tema escolhido por
-você. O Ollama gera as falas, o eSpeak NG cria as vozes e a aplicação prepara um buffer de
-texto e áudio para manter a conversa contínua. A interface e todo o estado de execução ficam
-na sua máquina.
+<p align="center">
+  <strong>Ideias antigas. Máquinas locais. Discussões infinitas.</strong>
+</p>
+
+<p align="center">
+  <a href="https://www.python.org/"><img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white"></a>
+  <a href="https://fastapi.tiangolo.com/"><img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-local-009688?style=for-the-badge&logo=fastapi&logoColor=white"></a>
+  <a href="https://ollama.com/"><img alt="Ollama" src="https://img.shields.io/badge/Ollama-ready-111111?style=for-the-badge"></a>
+  <img alt="Local-first" src="https://img.shields.io/badge/local--first-no%20cloud-8A2BE2?style=for-the-badge">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-F5C542?style=for-the-badge"></a>
+</p>
+
+<p align="center">
+  <a href="#instalação-rápida-no-linuxwsl-debian-ou-ubuntu">Instalação</a> ·
+  <a href="#execução">Execução</a> ·
+  <a href="#como-jogar">Como jogar</a> ·
+  <a href="#configuração">Configuração</a> ·
+  <a href="#testes">Testes</a>
+</p>
+
+---
+
+CRONOTRETA é um jogo narrativo local em que interpretações ficcionais de figuras
+mitológicas, religiosas, filosóficas e científicas debatem um tema escolhido por você. O
+Ollama gera as falas, o eSpeak NG cria as vozes e a aplicação prepara um buffer de texto e
+áudio para manter a conversa contínua. A interface e todo o estado de execução ficam na sua
+máquina.
 
 > Personagens são interpretações ficcionais e procedurais, não representações históricas ou
 > doutrinárias exatas.
+
+## Visão rápida
+
+| Característica | Detalhe |
+| --- | --- |
+| Runtime | FastAPI local com frontend estático sem build. |
+| Geração | Ollama em `127.0.0.1:11434`, usando modelos já instalados. |
+| Voz | eSpeak NG sintetiza WAVs localmente. |
+| Privacidade | Sem telemetria, CDN, analytics ou API de nuvem obrigatória. |
+| Persistência | SQLite e artefatos ficam em `runtime/`, ignorados pelo Git. |
+| Assets | Logo, fontes pixeladas e avatares oficiais versionados no repositório. |
 
 ## Documentação do projeto
 
