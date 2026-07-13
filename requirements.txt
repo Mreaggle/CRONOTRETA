@@ -1,0 +1,9 @@
+fastapi>=0.115,<0.116
+anyio>=4.9,<4.10
+httpx>=0.27,<1.0
+pydantic>=2.9,<3.0
+uvicorn[standard]>=0.30,<0.36
+
+# Ferramentas de desenvolvimento e verificacao
+pytest>=8.3,<9.0
+pytest-asyncio>=0.24,<1.0

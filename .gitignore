@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Ambientes e editores
+.venv/
+venv/
+.env
+.env.*
+.idea/
+.vscode/
+.agents/
+.codex/
+*.swp
+
+# Estado local: nunca versionar conversas, audio, configuracao ou logs
+runtime/conselho.db
+runtime/*.db
+runtime/*.db-*
+runtime/settings.json
+runtime/custom_characters.json
+runtime/sessions/*
+runtime/audio/*
+runtime/logs/*
+!runtime/sessions/.gitkeep
+!runtime/audio/.gitkeep
+!runtime/logs/.gitkeep
+
+# Artefatos de SO e empacotamento
+.DS_Store
+Thumbs.db
+build/
+dist/

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#090d17" />
+    <meta
+      name="description"
+      content="Simulador local e procedural de debates entre interpretações ficcionais de arquétipos."
+    />
+    <title>CRONOTRETA</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#app">Ir para o conteúdo</a>
+    <div class="ambient" aria-hidden="true">
+      <span></span><span></span><span></span>
+    </div>
+    <header class="site-header">
+      <button class="brand" id="brand-home" type="button" aria-label="Voltar ao início">
+        <span class="brand-sigil" aria-hidden="true">◈</span>
+        <span><strong>CRONOTRETA</strong><small>debates locais</small></span>
+      </button>
+      <nav aria-label="Navegação principal">
+        <button id="nav-sessions" class="nav-button" type="button">Arquivo</button>
+        <button id="nav-settings" class="nav-button" type="button">Configurações</button>
+      </nav>
+    </header>
+    <main id="app" tabindex="-1"></main>
+    <footer class="site-footer">
+      <p>Personagens são interpretações ficcionais e procedurais, não representações históricas ou doutrinárias exatas.</p>
+      <span>Processamento local · sem telemetria</span>
+    </footer>
+    <div id="modal-root"></div>
+    <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="false"></div>
+    <script type="module" src="/static/app.js"></script>
+  </body>
+</html>
