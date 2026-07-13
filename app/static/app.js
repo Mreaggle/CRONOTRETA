@@ -521,7 +521,7 @@ function preparationViewModel(progress, previousStage = -1) {
   const latency = Number(valueOf(progress, "average_generation_seconds", "ewma_generation_seconds", "generation_latency_seconds") || 0);
   const adaptive = Boolean(progress.adaptive_start) ? " · margem adaptativa" : "";
   const statusMessage = String(valueOf(progress, "status_message", "statusMessage") || "");
-  const summary = statusMessage || `${readyTurns}/${targetTurns} falas e ${readySeconds.toFixed(1)}/${targetSeconds.toFixed(0)} segundos protegidos${adaptive}`;
+  const summary = `Bufferizando: ${Math.round(percent)}%${adaptive}`;
   return { readyTurns, readySeconds, targetTurns, targetSeconds, percent, activeStep, currentCharacter, latency, summary, statusMessage };
 }
 
@@ -575,7 +575,7 @@ function renderLive() {
       transcript.append(dialogueTurn(turn, characterById(speakerId(turn)), current?.id === (turn.id || turn.turn_id)));
     });
     while (interventionIndex < interventions.length) transcript.append(userIntervention(interventions[interventionIndex++]));
-    if (state.recoveryNotice) transcript.append(raciocinioNotice(state.recoveryNotice, characterById(state.recoveryCharacterId)));
+    if (state.recoveryNotice) transcript.append(raciocinioNotice(state.recoveryNotice, characterById(state.recoveryCharacterId), state.recoveryStartedAt));
   }
   transcript.addEventListener("scroll", () => {
     dialogueScrollTop = transcript.scrollTop;
@@ -583,9 +583,9 @@ function renderLive() {
     backPresent.classList.toggle("visible", !dialogueNearBottom);
   });
   requestAnimationFrame(() => {
-    if (dialogueNearBottom) transcript.scrollTop = transcript.scrollHeight;
-    else transcript.scrollTop = dialogueScrollTop;
-    backPresent.classList.toggle("visible", !dialogueNearBottom);
+    dialogueNearBottom = true;
+    transcript.scrollTop = transcript.scrollHeight;
+    backPresent.classList.remove("visible");
   });
   const backPresent = button("Voltar ao presente", { className: "button back-present", onclick: () => {
     dialogueNearBottom = true;
@@ -664,8 +664,9 @@ function renderLive() {
   ]);
 }
 
-function raciocinioNotice(message, character = null) {
+function raciocinioNotice(message, character = null, startedAt = 0) {
   const color = safeColor(character?.color);
+  const elapsed = startedAt ? `há ${formatThoughtElapsed(Date.now() - Number(startedAt))}` : "";
   return el("article", {
     className: "raciocinio-notice",
     role: "status",
@@ -675,12 +676,19 @@ function raciocinioNotice(message, character = null) {
     el("div", { className: "turn-body" }, [
       el("div", { className: "turn-meta" }, [
         el("strong", { text: character?.name || "Raciocínio" }),
-        el("span", { text: "em andamento" }),
+        el("span", { text: elapsed || "em andamento" }),
         el("span", { className: "voice-wave", "aria-label": "Raciocinando" }, [el("i"), el("i"), el("i"), el("i")]),
       ]),
       el("p", { text: message }),
     ]),
   ]);
+}
+
+function formatThoughtElapsed(milliseconds) {
+  const total = Math.max(1, Math.floor(Number(milliseconds || 0) / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return minutes ? `${minutes}m${seconds}s` : `${seconds}s`;
 }
 
 function userIntervention(intervention) {
@@ -906,7 +914,7 @@ async function resumeCurrentSession() {
   await player.unlock();
   player.configure({ autoPlay: true });
   player.resume();
-  store.set({ paused: false, recoveryNotice: "" });
+  store.set({ paused: false, recoveryNotice: "", recoveryCharacterId: "", recoveryStartedAt: 0 });
   if (getSessionState() === "paused") {
     try { await api.resumeSession(id); } catch (error) { toast(readableError(error), "error"); }
   }
@@ -922,12 +930,15 @@ async function stopCurrentSession() {
     store.set({
       activeSession: { ...store.get().activeSession, status: "stopping" },
       recoveryNotice: "O conselho reúne as últimas ideias e prepara a síntese.",
+      recoveryStartedAt: Date.now(),
     });
     if (store.get().screen === "preparing") navigate("live", `sessao-${id}`);
     const stopped = sessionObject(await api.stopSession(id));
     store.set({
       activeSession: { ...store.get().activeSession, ...stopped },
       recoveryNotice: "A síntese final foi salva no arquivo local.",
+      recoveryCharacterId: "",
+      recoveryStartedAt: 0,
     });
   } catch (error) {
     store.set({ activeSession: { ...store.get().activeSession, status: previousStatus } });
@@ -1087,11 +1098,16 @@ socket.addEventListener("preparation_progress", (event) => {
   const payload = event.detail;
   const statusMessage = payload.status_message || payload.statusMessage || "";
   const currentCharacterId = payload.current_character_id || payload.current_speaker_id || "";
+  const current = store.get();
+  const sameReasoning =
+    current.recoveryNotice === statusMessage &&
+    String(current.recoveryCharacterId || "") === String(currentCharacterId || "");
   store.set({
-    preparation: { ...store.get().preparation, ...payload },
-    metrics: { ...store.get().metrics, ...(payload.metrics || {}) },
-    recoveryNotice: store.get().screen === "live" && statusMessage ? statusMessage : store.get().recoveryNotice,
-    recoveryCharacterId: store.get().screen === "live" && statusMessage ? currentCharacterId : store.get().recoveryCharacterId,
+    preparation: { ...current.preparation, ...payload },
+    metrics: { ...current.metrics, ...(payload.metrics || {}) },
+    recoveryNotice: current.screen === "live" && statusMessage ? statusMessage : current.recoveryNotice,
+    recoveryCharacterId: current.screen === "live" && statusMessage ? currentCharacterId : current.recoveryCharacterId,
+    recoveryStartedAt: current.screen === "live" && statusMessage ? (sameReasoning && current.recoveryStartedAt ? current.recoveryStartedAt : Date.now()) : current.recoveryStartedAt,
   });
 });
 socket.addEventListener("buffer_metrics", (event) => {
@@ -1099,20 +1115,20 @@ socket.addEventListener("buffer_metrics", (event) => {
   const recovery = Boolean(valueOf(metrics, "recovery_mode", "is_recovering"));
   const previousNotice = store.get().recoveryNotice;
   const recoveryNotice = recovery ? "O raciocínio continua em segundo plano." : previousNotice === "O raciocínio continua em segundo plano." ? "" : previousNotice;
-  const liveWithoutBannerChange = store.get().screen === "live" && recoveryNotice === previousNotice;
   const preparing = store.get().screen === "preparing";
   store.set({
     metrics: { ...store.get().metrics, ...metrics },
     preparation: preparing ? { ...store.get().preparation, ...metrics } : store.get().preparation,
     recoveryNotice,
-  }, { silent: liveWithoutBannerChange });
+    recoveryStartedAt: recoveryNotice && !store.get().recoveryStartedAt ? Date.now() : store.get().recoveryStartedAt,
+  }, { silent: store.get().screen === "live" && !recoveryNotice });
   updateTechnicalPanel();
 });
 socket.addEventListener("turn_ready", (event) => {
   queueTurn(event.detail);
   const notice = store.get().recoveryNotice || "";
   if (notice.includes("está raciocinando") || notice.includes("está formulando") || notice.includes("O raciocínio continua")) {
-    store.set({ recoveryNotice: "", recoveryCharacterId: "" });
+    store.set({ recoveryNotice: "", recoveryCharacterId: "", recoveryStartedAt: 0 });
   }
 });
 socket.addEventListener("turn_updated", (event) => {
@@ -1157,13 +1173,12 @@ socket.addEventListener("playback_command", (event) => {
   const command = event.detail.command || event.detail.action;
   if (command === "pause") player.pause();
   if (command === "wait") {
-    player.pause();
-    store.set({ recoveryNotice: event.detail.message || "O raciocínio continua em segundo plano." });
+    store.set({ recoveryNotice: event.detail.message || "O raciocínio continua em segundo plano.", recoveryStartedAt: store.get().recoveryStartedAt || Date.now() });
   }
   if (command === "start" && player.unlocked && (store.get().activeSession?.auto_tts ?? store.get().config.auto_tts)) player.resume();
   if (command === "resume" || command === "play") {
     player.resume();
-    if (["buffer_recovered", "raciocinio_recuperado"].includes(event.detail.reason)) store.set({ recoveryNotice: "", recoveryCharacterId: "" });
+    if (["buffer_recovered", "raciocinio_recuperado"].includes(event.detail.reason)) store.set({ recoveryNotice: "", recoveryCharacterId: "", recoveryStartedAt: 0 });
   }
   if (command === "stop") player.stop();
   if (command === "discard_pending") {
@@ -1181,14 +1196,14 @@ socket.addEventListener("intervention_applied", (event) => {
 socket.addEventListener("summary_updated", (event) => store.set({ metrics: { ...store.get().metrics, last_summary_at: event.detail.updated_at || new Date().toISOString() } }));
 socket.addEventListener("session_completed", (event) => {
   player.stop({ clearQueue: false });
-  store.set({ activeSession: { ...store.get().activeSession, ...(event.detail.session || {}), final_synthesis: event.detail.synthesis || store.get().activeSession?.final_synthesis, status: "completed" }, recoveryNotice: "A síntese final foi salva no arquivo local." });
+  store.set({ activeSession: { ...store.get().activeSession, ...(event.detail.session || {}), final_synthesis: event.detail.synthesis || store.get().activeSession?.final_synthesis, status: "completed" }, recoveryNotice: "A síntese final foi salva no arquivo local.", recoveryCharacterId: "", recoveryStartedAt: 0 });
   toast("Sessão concluída e Markdown salvo.", "success");
 });
 socket.addEventListener("warning", (event) => {
   const message = event.detail.message || "O motor local informou uma condição incomum.";
   const currentId = store.get().preparation?.current_character_id || store.get().metrics?.next_agent || "";
-  if (event.detail.code === "BUFFER_STARVATION") store.set({ recoveryNotice: "O raciocínio continua em segundo plano.", recoveryCharacterId: currentId });
-  else store.set({ recoveryNotice: message, recoveryCharacterId: currentId });
+  if (event.detail.code === "BUFFER_STARVATION") store.set({ recoveryNotice: "O raciocínio continua em segundo plano.", recoveryCharacterId: currentId, recoveryStartedAt: store.get().recoveryStartedAt || Date.now() });
+  else store.set({ recoveryNotice: message, recoveryCharacterId: currentId, recoveryStartedAt: Date.now() });
 });
 socket.addEventListener("error", (event) => toast(event.detail.message || "Falha na sessão local.", "error", 6500));
 

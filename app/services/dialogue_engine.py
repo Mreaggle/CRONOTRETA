@@ -416,7 +416,7 @@ class DialogueEngine:
                         session["status"] == "preparing"
                         and metrics["ready_turns"] < metrics["minimum_ready_turns"]
                     )
-                    fill_multiplier = 2.6 if session["status"] == "preparing" else 2.0
+                    fill_multiplier = 2.6
                     if tts_backlog < tts_backlog_limit and (
                         metrics["ready_seconds"] < target * fill_multiplier or needs_startup_turns
                     ) and pending_model == 0:
@@ -1730,6 +1730,10 @@ class DialogueEngine:
             repaired_failures >= DEGRADED_START_REPAIRED_THRESHOLD
             or consecutive_failures >= DEGRADED_START_FAILURE_THRESHOLD
         )
+        strong_turn_margin = len(ready) >= max(
+            policy.minimum_ready_turns * 2,
+            DEGRADED_START_MIN_READY_TURNS,
+        )
         degraded_start_available = (
             fallback_pressure
             and len(ready) >= DEGRADED_START_MIN_READY_TURNS
@@ -1738,6 +1742,7 @@ class DialogueEngine:
                     policy.minimum_seconds,
                     min(target, max(ewma * 1.25, average_audio * DEGRADED_START_MIN_READY_TURNS)),
                 )
+                or strong_turn_margin
                 or len(turns) >= int(session["max_turns"])
             )
         )

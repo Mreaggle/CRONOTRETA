@@ -53,6 +53,7 @@ let state = {
   interventionNotice: "",
   recoveryNotice: "",
   recoveryCharacterId: "",
+  recoveryStartedAt: 0,
   loading: false,
 };
 
@@ -118,6 +119,7 @@ export const store = {
       paused: false,
       recoveryNotice: "",
       recoveryCharacterId: "",
+      recoveryStartedAt: 0,
       interventionNotice: "",
     };
     listeners.forEach((listener) => listener(state));

@@ -118,6 +118,8 @@ export function characterCard(character, selected, handlers = {}) {
 
 export function dialogueTurn(turn, character, active = false) {
   const color = /^#[0-9a-f]{6}$/i.test(character?.color || "") ? character.color : "#b68a52";
+  const thinkingMs = Math.max(0, Number(turn.generation_ms || 0) + Number(turn.tts_ms || 0));
+  const thoughtLabel = thinkingMs ? `Pensou por ${formatThoughtTime(thinkingMs)}` : "";
   const item = el("article", {
     className: `dialogue-turn${active ? " speaking" : ""}`,
     dataset: { turnId: turn.id || turn.turn_id || "", turnNumber: turn.turn_number || "" },
@@ -129,12 +131,20 @@ export function dialogueTurn(turn, character, active = false) {
       el("div", { className: "turn-meta" }, [
         el("strong", { text: character?.name || turn.speaker_name || turn.speaker_id || "Conselheiro" }),
         el("span", { text: `Fala ${String(turn.turn_number || "—").padStart(3, "0")}` }),
+        thoughtLabel ? el("span", { text: thoughtLabel }) : null,
         active ? el("span", { className: "voice-wave", "aria-label": "Falando agora" }, [el("i"), el("i"), el("i"), el("i")]) : null,
       ]),
       el("p", { text: turn.speech || turn.text || "" }),
     ]),
   );
   return item;
+}
+
+function formatThoughtTime(milliseconds) {
+  const total = Math.max(1, Math.round(Number(milliseconds || 0) / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return minutes ? `${minutes}m${seconds}s` : `${seconds}s`;
 }
 
 export function toast(message, type = "info", duration = 4200) {
