@@ -1065,6 +1065,33 @@ function scrollDialogueToBottom() {
   });
 }
 
+function updateSpeechHighlight(turn, currentTime = 0, duration = 0) {
+  const id = turnId(turn);
+  if (!id) return;
+  const item = document.querySelector(`[data-turn-id="${CSS.escape(id)}"]`);
+  if (!item) return;
+  const blocks = [...item.querySelectorAll("[data-speech-block]")];
+  if (!blocks.length) return;
+  const safeDuration = Number(duration) > 0 ? Number(duration) : Number(turn.audio_duration_ms || 0) / 1000;
+  const progress = safeDuration > 0 ? Math.min(0.999, Math.max(0, Number(currentTime || 0) / safeDuration)) : 0;
+  const activeIndex = Math.min(blocks.length - 1, Math.floor(progress * blocks.length));
+  blocks.forEach((block, index) => {
+    block.classList.toggle("spoken", index < activeIndex);
+    block.classList.toggle("speaking-now", index === activeIndex);
+  });
+}
+
+function clearSpeechHighlight(turn) {
+  const id = turnId(turn);
+  if (!id) return;
+  const item = document.querySelector(`[data-turn-id="${CSS.escape(id)}"]`);
+  if (!item) return;
+  item.querySelectorAll("[data-speech-block]").forEach((block) => {
+    block.classList.remove("speaking-now");
+    block.classList.add("spoken");
+  });
+}
+
 function openCharacterModal(character, duplicate = false) {
   const editing = Boolean(character && (character.custom || character.is_custom) && !duplicate);
   const tts = character?.tts || {};
@@ -1330,13 +1357,18 @@ socket.addEventListener("error", (event) => toast(event.detail.message || "Falha
 player.addEventListener("turnstarted", (event) => {
   const turn = event.detail.turn;
   revealTurn(turn);
+  updateSpeechHighlight(turn, 0, Number(turn.audio_duration_ms || 0) / 1000);
   socket.send("turn_started", { turn_id: turn.id || turn.turn_id, turn_number: turn.turn_number });
 });
 player.addEventListener("turnfinished", (event) => {
   const turn = event.detail.turn; const id = turn.id || turn.turn_id;
+  clearSpeechHighlight(turn);
   const finished = new Set(store.get().finishedTurnIds); finished.add(id);
   store.set({ finishedTurnIds: finished, queuedTurnIds: new Set([...store.get().queuedTurnIds].filter((item) => item !== id)) });
   socket.send("turn_finished", { turn_id: id, turn_number: turn.turn_number });
+});
+player.addEventListener("progress", (event) => {
+  updateSpeechHighlight(event.detail.turn, event.detail.currentTime, event.detail.duration);
 });
 player.addEventListener("blocked", () => {
   store.set({ recoveryNotice: "O navegador bloqueou o áudio. Use Continuar para autorizar a reprodução.", paused: true });

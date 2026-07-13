@@ -143,6 +143,7 @@ export function dialogueTurn(turn, character, active = false, options = {}) {
   const thinkingMs = Math.max(0, Number(turn.generation_ms || 0) + Number(turn.tts_ms || 0));
   const thoughtLabel = thinkingMs ? `Pensou por ${formatThoughtTime(thinkingMs)}` : "";
   const canReplay = typeof options.onReplay === "function";
+  const speechBlocks = splitSpeechBlocks(turn.speech || turn.text || "");
   const item = el("article", {
     className: `dialogue-turn${active ? " speaking" : ""}`,
     dataset: { turnId: turn.id || turn.turn_id || "", turnNumber: turn.turn_number || "" },
@@ -163,10 +164,30 @@ export function dialogueTurn(turn, character, active = false, options = {}) {
           onclick: () => options.onReplay(turn),
         }) : null,
       ]),
-      el("p", { text: turn.speech || turn.text || "" }),
+      el("p", { className: "turn-speech" }, speechBlocks.map((block, index) =>
+        el("span", { className: "speech-block", dataset: { speechBlock: String(index) }, text: block }),
+      )),
     ]),
   );
   return item;
+}
+
+function splitSpeechBlocks(text) {
+  const speech = String(text || "").replace(/\s+/g, " ").trim();
+  if (!speech) return [""];
+  const sentences = speech.match(/[^.!?;:]+[.!?;:]?/g)?.map((item) => item.trim()).filter(Boolean) || [speech];
+  const blocks = [];
+  for (const sentence of sentences) {
+    const words = sentence.split(/\s+/).filter(Boolean);
+    if (words.length <= 14) {
+      blocks.push(sentence);
+      continue;
+    }
+    for (let index = 0; index < words.length; index += 10) {
+      blocks.push(words.slice(index, index + 10).join(" "));
+    }
+  }
+  return blocks.length ? blocks : [speech];
 }
 
 function formatThoughtTime(milliseconds) {
