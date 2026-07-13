@@ -455,7 +455,16 @@ function renderConfig() {
   const volume = el("input", { type: "range", min: "0", max: "1", step: ".05", value: config.volume });
   const volumeOutput = el("span", { className: "range-output", text: `${Math.round(config.volume * 100)}%` });
   volume.addEventListener("input", () => (volumeOutput.textContent = `${Math.round(Number(volume.value) * 100)}%`));
-  const rate = el("select", {}, [.8, 1, 1.15, 1.3].map((n) => el("option", { value: n, text: `${String(n).replace(".", ",")}×` })));
+  const rateOptions = [
+    [0.7, "0,7× · lento"],
+    [0.8, "0,8×"],
+    [0.9, "0,9×"],
+    [1, "1× · natural"],
+    [1.1, "1,1×"],
+    [1.25, "1,25×"],
+    [1.5, "1,5× · rápido"],
+  ];
+  const rate = el("select", {}, rateOptions.map(([value, label]) => el("option", { value, text: label })));
   rate.value = String(config.playback_rate);
 
   const saveConfig = () => {
@@ -535,6 +544,7 @@ async function beginSession() {
       transcript: [],
       queuedTurnIds: new Set(),
       finishedTurnIds: new Set(),
+      playbackFocusTurnId: "",
       preparation: { ready_turns: 0, ready_seconds: 0, average_generation_seconds: 0, current_character: "", stage: "verificando_ollama", target_turns: state.config.buffer_mode === "seguro" ? 10 : state.config.buffer_mode === "economico" ? 5 : 8, target_seconds: state.config.buffer_mode === "seguro" ? 40 : state.config.buffer_mode === "economico" ? 18 : 25 },
       metrics: {},
       loading: false,
@@ -927,6 +937,7 @@ function openSavedSessionFromDetail(detail, id = getSessionId(detail)) {
     finishedTurnIds: new Set(turns.filter((turn) => ["finished", "played", "completed"].includes(turn.status)).map((turn) => turn.id || turn.turn_id)),
     queuedTurnIds: new Set(),
     paused: false,
+    playbackFocusTurnId: "",
     screen: "live",
     recoveryNotice: "",
     interventionNotice: "",
@@ -1003,6 +1014,7 @@ async function restoreSession(id) {
       transcript: finished,
       finishedTurnIds: new Set(finished.map((turn) => turn.id || turn.turn_id)),
       queuedTurnIds: new Set(),
+      playbackFocusTurnId: "",
       paused: status === "paused" || status === "running",
       screen,
       metrics: detail.buffer || {},
@@ -1031,7 +1043,7 @@ async function continueSession(id) {
     const screen = status === "paused" ? "live" : "preparing";
     player.stop();
     player.configure({ volume: Number(detail.settings?.volume ?? store.get().config.volume), rate: Number(detail.settings?.playback_rate ?? store.get().config.playback_rate), autoPlay: false });
-    store.set({ activeSession: detail, transcript: finished, selectedIds: participantIds.length ? participantIds : store.get().selectedIds, finishedTurnIds: new Set(finished.map((turn) => turn.id || turn.turn_id)), queuedTurnIds: new Set(), screen, recoveryNotice: "", interventionNotice: "" });
+    store.set({ activeSession: detail, transcript: finished, selectedIds: participantIds.length ? participantIds : store.get().selectedIds, finishedTurnIds: new Set(finished.map((turn) => turn.id || turn.turn_id)), queuedTurnIds: new Set(), playbackFocusTurnId: "", screen, recoveryNotice: "", interventionNotice: "" });
     history.pushState({ screen }, "", status === "paused" ? `#sessao-${id}` : `#preparacao-${id}`);
     startIssued = false;
     socket.connect(id);
@@ -1123,7 +1135,12 @@ function render() {
   app.replaceChildren(page);
   if (state.screen === "preparing") startPreparationPhraseRotation();
   else stopPreparationPhraseRotation();
-  if (state.screen === "live") scrollDialogueToBottom();
+  if (state.screen === "live") {
+    const status = getSessionState(state.activeSession);
+    const readOnly = status === "completed" || ["interrupted", "created", "stopping", "error"].includes(status);
+    if (readOnly && state.playbackFocusTurnId) scrollDialogueToTurn(state.playbackFocusTurnId);
+    else scrollDialogueToBottom();
+  }
 }
 
 function scrollDialogueToBottom() {
@@ -1133,6 +1150,19 @@ function scrollDialogueToBottom() {
   requestAnimationFrame(() => {
     const current = document.getElementById("dialogue");
     if (current) current.scrollTop = current.scrollHeight;
+  });
+}
+
+function scrollDialogueToTurn(id) {
+  if (!id) return;
+  const scroll = () => {
+    const item = document.querySelector(`[data-turn-id="${CSS.escape(id)}"]`);
+    if (!item) return;
+    item.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
+  requestAnimationFrame(() => {
+    scroll();
+    requestAnimationFrame(scroll);
   });
 }
 
@@ -1458,6 +1488,8 @@ socket.addEventListener("error", (event) => toast(event.detail.message || "Falha
 player.addEventListener("turnstarted", (event) => {
   const turn = event.detail.turn;
   revealTurn(turn);
+  const id = turnId(turn);
+  if (id) store.set({ playbackFocusTurnId: id });
   updateSpeechHighlight(turn, 0, Number(turn.audio_duration_ms || 0) / 1000);
   socket.send("turn_started", { turn_id: turn.id || turn.turn_id, turn_number: turn.turn_number });
 });
@@ -1480,7 +1512,7 @@ player.addEventListener("audioerror", (event) => {
   const id = turn.id || turn.turn_id;
   revealTurn(turn);
   const finished = new Set(store.get().finishedTurnIds); finished.add(id);
-  store.set({ finishedTurnIds: finished, queuedTurnIds: new Set([...store.get().queuedTurnIds].filter((item) => item !== id)) });
+  store.set({ finishedTurnIds: finished, queuedTurnIds: new Set([...store.get().queuedTurnIds].filter((item) => item !== id)), playbackFocusTurnId: "" });
   socket.send("turn_started", { turn_id: id, audio_error: true });
   socket.send("turn_finished", { turn_id: id, audio_error: true });
   toast("Uma voz não pôde ser reproduzida; a fala foi preservada em texto e o debate continuou.", "error");

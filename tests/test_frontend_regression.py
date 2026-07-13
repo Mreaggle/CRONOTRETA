@@ -55,3 +55,31 @@ def test_preparation_metrics_have_stable_incremental_targets() -> None:
         "data-prep-metric",
     ):
         assert selector in incremental_update
+
+
+def test_read_only_replay_scrolls_to_current_turn_instead_of_bottom() -> None:
+    source = APP_JS.read_text(encoding="utf-8")
+    render = _function_source(source, "render")
+    focus_scroll = _function_source(source, "scrollDialogueToTurn")
+    turnstarted_handler = source[
+        source.index('player.addEventListener("turnstarted"') :
+        source.index('player.addEventListener("turnfinished"')
+    ]
+
+    assert "playbackFocusTurnId" in render
+    assert "scrollDialogueToTurn(state.playbackFocusTurnId)" in render
+    assert "scrollDialogueToBottom()" in render
+    assert 'block: "center"' in focus_scroll
+    assert "scrollIntoView" in focus_scroll
+    assert "playbackFocusTurnId: id" in turnstarted_handler
+
+
+def test_config_exposes_more_playback_speed_choices_before_generation() -> None:
+    source = APP_JS.read_text(encoding="utf-8")
+    render_config = _function_source(source, "renderConfig")
+
+    assert "rateOptions" in render_config
+    assert '[0.7, "0,7× · lento"]' in render_config
+    assert '[0.9, "0,9×"]' in render_config
+    assert '[1.25, "1,25×"]' in render_config
+    assert '[1.5, "1,5× · rápido"]' in render_config

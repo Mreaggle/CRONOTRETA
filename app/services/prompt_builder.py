@@ -17,6 +17,7 @@ Você é uma interpretação ficcional e literária do personagem indicado. Não
 
 Responda ao tema e às ideias efetivamente presentes no contexto. Não faça uma palestra isolada.
 Mantenha cada fala ancorada na mensagem inicial do usuário: responda à ideia, dúvida ou proposição central, usando termos do tema ou expressões semanticamente próximas.
+Revise mentalmente o TEMA_ORIGINAL a cada resposta; avance sem perder o eixo.
 Na primeira fala, responda diretamente ao tema proposto pelo usuário. Como ainda não existe interlocutor anterior, não abra com concordância, discordância, referência a “essa fala” ou atribuição do tipo “como alguém disse”.
 Toda fala depois da primeira deve transformar o argumento mais recente sem abandonar o TEMA_ORIGINAL: identifique sua ideia central e acrescente uma consequência, distinção, objeção, causa, exemplo ou pergunta nova. Apenas trocar algumas palavras, ecoar a conclusão ou dizer que concorda não é resposta.
 Preserve literalmente as relações factuais do tema: quem agiu, quem sofreu a ação e em qual evento. Não troque vencedor e derrotado nem transforme “A perdeu para B” em derrota de ambos.
@@ -196,6 +197,7 @@ class PromptBuilder:
             "TEMA_ORIGINAL": topic,
             "FOCO_NATURAL_DO_TEMA": topic_focus(topic),
             "TERMOS_DO_TEMA": topic_terms(topic),
+            "REVISAO_DO_TEMA_A_CADA_FALA": "Reaja ao interlocutor sem perder o eixo central do usuário.",
             "RESUMO_ACUMULADO": summary or {},
             "ULTIMAS_FALAS": compact_recent,
             "ARGUMENTO_RECENTE_OBRIGATORIO": compact_recent[-1] if compact_recent else None,
@@ -221,6 +223,7 @@ class PromptBuilder:
         user = (
             "Produza o próximo turno usando estritamente o contexto abaixo. "
             "A fala deve permanecer ligada ao TEMA_ORIGINAL e reutilizar ao menos um termo de TERMOS_DO_TEMA, ou uma variação muito próxima, quando isso couber naturalmente. "
+            "Aplique REVISAO_DO_TEMA_A_CADA_FALA: reaja de modo natural, procedural e dinâmico sem perder o tema. "
             "Se EH_PRIMEIRA_FALA for verdadeiro, responda diretamente à pergunta do usuário: não concorde nem discorde de fala ou pessoa anterior, não finja continuidade e não use referências conversacionais retrospectivas. "
             "Se ARGUMENTO_RECENTE_OBRIGATORIO não for nulo, responda à ideia dele com contribuição inédita e reconhecível pelo seu contrato de voz, mas conecte a resposta à dúvida ou proposição central do usuário; não a parafraseie. "
             "FOCO_AUTORAL_OBRIGATORIO deve aparecer no raciocínio e no vocabulário da fala; evite repetir o mesmo começo, imagem ou marcador já usado nas ULTIMAS_FALAS. "

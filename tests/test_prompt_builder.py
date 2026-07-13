@@ -121,6 +121,26 @@ def test_most_recent_argument_is_an_explicit_response_anchor() -> None:
     assert "não a parafraseie" in messages[1]["content"]
 
 
+def test_each_turn_reinforces_original_topic_review() -> None:
+    messages = PromptBuilder().build(
+        character=SPINOZA,
+        topic="A ordem é superior ao caos?",
+        recent_turns=[
+            {
+                "id": "t1",
+                "speaker_name": "Satanás",
+                "speech": "A ordem também veste máscara de poder.",
+            }
+        ],
+    )
+    payload = json.loads(messages[1]["content"].split("\n", 1)[1])
+
+    assert "Revise mentalmente o TEMA_ORIGINAL" in messages[0]["content"]
+    assert "REVISAO_DO_TEMA_A_CADA_FALA" in payload
+    assert "natural, procedural e dinâmico" in messages[1]["content"]
+    assert "eixo central do usuário" in payload["REVISAO_DO_TEMA_A_CADA_FALA"]
+
+
 def test_opening_turn_answers_user_without_inventing_previous_speech() -> None:
     messages = PromptBuilder().build(
         character=SPINOZA,
