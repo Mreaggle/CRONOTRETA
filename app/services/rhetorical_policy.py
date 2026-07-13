@@ -115,7 +115,7 @@ PROFILE_WEIGHTS: dict[str, dict[str, int]] = {
 }
 
 
-# Todos os quarenta personagens padrão têm uma inclinação explícita. Personagens
+# Todos os personagens padrão têm uma inclinação explícita. Personagens
 # personalizados usam o perfil equilibrado, pois sua visão não pode ser inferida
 # com segurança apenas pelo nome ou categoria.
 CHARACTER_PROFILES: dict[str, str] = {
@@ -159,6 +159,16 @@ CHARACTER_PROFILES: dict[str, str] = {
     "simone-de-beauvoir": "dialetico",
     "alan-turing": "analitico",
     "marie-curie": "analitico",
+    "sun-tzu": "analitico",
+    "cleopatra": "transformador",
+    "michael-jackson": "transformador",
+    "tupac-shakur": "adversarial",
+    "leonardo-da-vinci": "analitico",
+    "maquiavel": "adversarial",
+    "ada-lovelace": "analitico",
+    "zumbi-dos-palmares": "autoritativo",
+    "fernando-pessoa": "analitico",
+    "george-orwell": "adversarial",
 }
 
 

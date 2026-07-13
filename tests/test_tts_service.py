@@ -43,7 +43,7 @@ def test_default_characters_have_unique_expressive_pitch_profiles() -> None:
     characters = json.loads(catalog_path.read_text(encoding="utf-8"))
     pitches = [character["tts"]["pitch"] for character in characters]
 
-    assert len(characters) == 40
+    assert len(characters) == 50
     assert len(set(pitches)) == len(characters)
     assert min(pitches) >= 10
     assert max(pitches) <= 90
