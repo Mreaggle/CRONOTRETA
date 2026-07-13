@@ -416,9 +416,12 @@ class DialogueEngine:
                         session["status"] == "preparing"
                         and metrics["ready_turns"] < metrics["minimum_ready_turns"]
                     )
+                    keep_generating_in_background = session["status"] == "running"
                     fill_multiplier = 2.6
                     if tts_backlog < tts_backlog_limit and (
-                        metrics["ready_seconds"] < target * fill_multiplier or needs_startup_turns
+                        keep_generating_in_background
+                        or metrics["ready_seconds"] < target * fill_multiplier
+                        or needs_startup_turns
                     ) and pending_model == 0:
                         runtime.sequence += 1
                         await runtime.generation_queue.put(

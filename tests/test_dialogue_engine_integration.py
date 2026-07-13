@@ -510,6 +510,58 @@ async def test_engine_reaches_ready_with_three_long_protected_turns(tmp_path: Pa
 
 @pytest.mark.asyncio
 @pytest.mark.integration
+async def test_engine_keeps_generating_while_running_even_with_full_buffer(
+    tmp_path: Path,
+) -> None:
+    settings = settings_for(tmp_path / "runtime")
+    settings.ensure_runtime_dirs()
+    database = Database(settings.database_path)
+    database.initialize()
+    characters = CharacterStore(
+        PROJECT_ROOT / "app" / "data" / "characters.json",
+        settings.custom_characters_path,
+    )
+    engine = DialogueEngine(
+        settings,
+        database,
+        characters,
+        PipelineOllama(),
+        PipelineTTS(duration=10.0),
+        RecordingEvents(),
+    )
+    session = await engine.create_session(
+        {
+            "topic": "A consciência pode surgir de uma máquina?",
+            "character_ids": ["socrates", "buda"],
+            "model": "modelo-local:4b",
+            "num_ctx": 8192,
+            "temperature": 0.8,
+            "max_turns": 12,
+            "buffer_mode": "equilibrado",
+            "auto_tts": True,
+            "volume": 0.8,
+            "playback_rate": 1.0,
+        }
+    )
+    session_id = session["id"]
+    try:
+        await engine.prepare(session_id)
+        await wait_until(lambda: database.get_session(session_id)["status"] == "ready")
+
+        prepared_turn_count = len(database.get_turns(session_id))
+        assert prepared_turn_count == 8
+        assert engine._metrics(session_id, engine.runtimes[session_id])["ready_seconds"] > 65
+
+        await engine.start(session_id)
+        await wait_until(lambda: len(database.get_turns(session_id)) > prepared_turn_count)
+
+        assert len(database.get_turns(session_id)) > prepared_turn_count
+    finally:
+        await engine.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
 async def test_engine_discards_one_broken_generation_and_recovers(tmp_path: Path) -> None:
     settings = settings_for(tmp_path / "runtime")
     settings.ensure_runtime_dirs()
