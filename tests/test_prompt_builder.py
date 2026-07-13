@@ -50,6 +50,11 @@ def test_includes_topic_agent_prompt_summary_and_recent_turns() -> None:
     assert "Utilidade e verdade ainda estão em tensão." in text
     assert "O apego ao útil distorce." in text
     assert "Sócrates" in text
+    payload = json.loads(messages[1]["content"].split("\n", 1)[1])
+    assert payload["TERMOS_DO_TEMA"] == ["verdade", "deve", "ser", "útil"]
+    assert "TEMA_ORIGINAL" in messages[1]["content"]
+    assert "TERMOS_DO_TEMA" in messages[1]["content"]
+    assert "dúvida ou proposição central do usuário" in messages[1]["content"]
 
 
 def test_includes_intervention_movement_and_priority_interlocutor() -> None:
@@ -192,8 +197,8 @@ def test_compacts_old_content_to_stay_inside_estimated_budget() -> None:
     )
 
     combined = rendered(messages)
-    # A pequena instrução que introduz o JSON não participa do orçamento interno.
-    assert estimate_tokens(combined) <= builder.input_budget + 80
+    # A instrução fixa que introduz o JSON não participa do orçamento interno.
+    assert estimate_tokens(combined) <= builder.input_budget + 120
     payload = json.loads(messages[1]["content"].split("\n", 1)[1])
     assert len(payload["ULTIMAS_FALAS"]) >= 6
     assert payload["ULTIMAS_FALAS"][-1]["id"] == "turn-29"

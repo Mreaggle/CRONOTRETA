@@ -219,6 +219,19 @@ function renderParticipants() {
   const search = el("input", { type: "search", value: characterSearch, placeholder: "Buscar por nome, tradição ou ideia…", "aria-label": "Buscar personagens" });
   search.value = characterSearch;
 
+  function refreshSelectionUi() {
+    const current = store.get();
+    selectionCount.textContent = `${current.selectedIds.length} de ${max} selecionados`;
+    warning.textContent = current.selectedIds.length > 8 ? "Mais de 8 participantes aumenta a latência e o contexto." : "Escolha entre 2 e 8 vozes.";
+    continueButton.disabled = current.selectedIds.length < 2;
+    grid.querySelectorAll("[data-character-id]").forEach((card) => {
+      const selected = current.selectedIds.includes(card.dataset.characterId);
+      card.classList.toggle("selected", selected);
+      const checkbox = card.querySelector("input[type='checkbox']");
+      if (checkbox) checkbox.checked = selected;
+    });
+  }
+
   function updateGrid() {
     const query = characterSearch.toLocaleLowerCase("pt-BR");
     const filtered = state.characters.filter((character) => {
@@ -229,8 +242,11 @@ function renderParticipants() {
     });
     grid.replaceChildren(
       ...filtered.map((character) =>
-        characterCard(character, state.selectedIds.includes(charId(character)), {
-          onToggle: () => toggleCharacter(character, max),
+        characterCard(character, store.get().selectedIds.includes(charId(character)), {
+          onToggle: () => {
+            toggleCharacter(character, max, { silent: true });
+            refreshSelectionUi();
+          },
           onPreview: previewCharacter,
           onEdit: openCharacterModal,
         }),
@@ -289,17 +305,18 @@ function renderParticipants() {
           className: "button-ghost",
           onclick: () => {
             const ids = [...state.characters].sort(() => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32 - 0.5).slice(0, Math.min(4, max)).map(charId);
-            store.setSelected(ids);
+            store.setSelected(ids, { silent: true });
+            refreshSelectionUi();
           },
         }),
-        button("Limpar", { className: "button-ghost", onclick: () => store.setSelected([]) }),
+        button("Limpar", { className: "button-ghost", onclick: () => { store.setSelected([], { silent: true }); refreshSelectionUi(); } }),
         continueButton,
       ]),
     ]),
   ]);
 }
 
-function toggleCharacter(character, max) {
+function toggleCharacter(character, max, { silent = false } = {}) {
   const state = store.get();
   const id = charId(character);
   const selected = state.selectedIds.includes(id);
@@ -307,7 +324,7 @@ function toggleCharacter(character, max) {
     toast(`O limite atual é de ${max} participantes. Ative o limite ampliado nas configurações da sessão.`, "error");
     return;
   }
-  store.setSelected(selected ? state.selectedIds.filter((item) => item !== id) : [...state.selectedIds, id]);
+  store.setSelected(selected ? state.selectedIds.filter((item) => item !== id) : [...state.selectedIds, id], { silent });
 }
 
 async function previewCharacter(character, control) {
@@ -503,7 +520,9 @@ function preparationViewModel(progress, previousStage = -1) {
   const currentCharacter = characterById(currentId)?.name || valueOf(progress, "current_participant", "current_character", "participant", "speaker_name") || "—";
   const latency = Number(valueOf(progress, "average_generation_seconds", "ewma_generation_seconds", "generation_latency_seconds") || 0);
   const adaptive = Boolean(progress.adaptive_start) ? " · margem adaptativa" : "";
-  return { readyTurns, readySeconds, targetTurns, targetSeconds, percent, activeStep, currentCharacter, latency, summary: `${readyTurns}/${targetTurns} falas e ${readySeconds.toFixed(1)}/${targetSeconds.toFixed(0)} segundos protegidos${adaptive}` };
+  const statusMessage = String(valueOf(progress, "status_message", "statusMessage") || "");
+  const summary = statusMessage || `${readyTurns}/${targetTurns} falas e ${readySeconds.toFixed(1)}/${targetSeconds.toFixed(0)} segundos protegidos${adaptive}`;
+  return { readyTurns, readySeconds, targetTurns, targetSeconds, percent, activeStep, currentCharacter, latency, summary, statusMessage };
 }
 
 function updatePreparationView() {
@@ -556,6 +575,7 @@ function renderLive() {
       transcript.append(dialogueTurn(turn, characterById(speakerId(turn)), current?.id === (turn.id || turn.turn_id)));
     });
     while (interventionIndex < interventions.length) transcript.append(userIntervention(interventions[interventionIndex++]));
+    if (state.recoveryNotice) transcript.append(raciocinioNotice(state.recoveryNotice, characterById(state.recoveryCharacterId)));
   }
   transcript.addEventListener("scroll", () => {
     dialogueScrollTop = transcript.scrollTop;
@@ -639,9 +659,27 @@ function renderLive() {
     el("header", { className: "live-header" }, [el("div", { className: "live-topic" }, [el("p", { className: "eyebrow", text: `${state.transcript.length} / ${session.max_turns || state.config.max_turns} falas · ${formatSeconds(elapsedSeconds)}` }), el("h1", { id: "live-title", text: session.topic || state.topic })]), el("span", { className: "live-indicator" }, [el("i"), el("span", { text: completed ? "ARQUIVO · LOCAL" : "AO VIVO · LOCAL" })])]),
     el("div", { className: "council-strip", "aria-label": "Participantes" }, participants.map((character) => el("span", { className: `council-member${charId(character) === charId(currentSpeaker || {}) ? " active" : ""}`, style: `--character:${safeColor(character.color)};--character-soft:${safeColor(character.color)}22` }, [el("span", { text: character.symbol || "◇" }), el("span", { text: character.name })]))),
     state.interventionNotice ? el("div", { className: "intervention-banner", role: "status", text: state.interventionNotice }) : null,
-    state.recoveryNotice ? el("div", { className: "recovery-banner", role: "status", text: state.recoveryNotice }) : null,
     el("div", { className: `discussion-layout${state.technicalOpen ? " with-tech" : ""}` }, [el("div", {}, [transcript, backPresent, completed ? synthesisPanel(session.final_synthesis) : null]), technicalPanel()]),
     controls,
+  ]);
+}
+
+function raciocinioNotice(message, character = null) {
+  const color = safeColor(character?.color);
+  return el("article", {
+    className: "raciocinio-notice",
+    role: "status",
+    style: `--character:${color};--character-soft:${color}22`,
+  }, [
+    el("div", { className: "turn-avatar", text: character?.symbol || "◇", "aria-hidden": "true" }),
+    el("div", { className: "turn-body" }, [
+      el("div", { className: "turn-meta" }, [
+        el("strong", { text: character?.name || "Raciocínio" }),
+        el("span", { text: "em andamento" }),
+        el("span", { className: "voice-wave", "aria-label": "Raciocinando" }, [el("i"), el("i"), el("i"), el("i")]),
+      ]),
+      el("p", { text: message }),
+    ]),
   ]);
 }
 
@@ -1047,13 +1085,20 @@ socket.addEventListener("status", (event) => {
 });
 socket.addEventListener("preparation_progress", (event) => {
   const payload = event.detail;
-  store.set({ preparation: { ...store.get().preparation, ...payload }, metrics: { ...store.get().metrics, ...(payload.metrics || {}) } });
+  const statusMessage = payload.status_message || payload.statusMessage || "";
+  const currentCharacterId = payload.current_character_id || payload.current_speaker_id || "";
+  store.set({
+    preparation: { ...store.get().preparation, ...payload },
+    metrics: { ...store.get().metrics, ...(payload.metrics || {}) },
+    recoveryNotice: store.get().screen === "live" && statusMessage ? statusMessage : store.get().recoveryNotice,
+    recoveryCharacterId: store.get().screen === "live" && statusMessage ? currentCharacterId : store.get().recoveryCharacterId,
+  });
 });
 socket.addEventListener("buffer_metrics", (event) => {
   const metrics = event.detail.metrics || event.detail;
   const recovery = Boolean(valueOf(metrics, "recovery_mode", "is_recovering"));
   const previousNotice = store.get().recoveryNotice;
-  const recoveryNotice = recovery ? "O conselho reorganiza o pensamento. A reprodução retomará com dois áudios prontos." : previousNotice === "O conselho reorganiza o pensamento. A reprodução retomará com dois áudios prontos." ? "" : previousNotice;
+  const recoveryNotice = recovery ? "O raciocínio continua em segundo plano." : previousNotice === "O raciocínio continua em segundo plano." ? "" : previousNotice;
   const liveWithoutBannerChange = store.get().screen === "live" && recoveryNotice === previousNotice;
   const preparing = store.get().screen === "preparing";
   store.set({
@@ -1063,7 +1108,13 @@ socket.addEventListener("buffer_metrics", (event) => {
   }, { silent: liveWithoutBannerChange });
   updateTechnicalPanel();
 });
-socket.addEventListener("turn_ready", (event) => queueTurn(event.detail));
+socket.addEventListener("turn_ready", (event) => {
+  queueTurn(event.detail);
+  const notice = store.get().recoveryNotice || "";
+  if (notice.includes("está raciocinando") || notice.includes("está formulando") || notice.includes("O raciocínio continua")) {
+    store.set({ recoveryNotice: "", recoveryCharacterId: "" });
+  }
+});
 socket.addEventListener("turn_updated", (event) => {
   const updated = event.detail.turn || event.detail;
   const id = updated.id || updated.turn_id;
@@ -1107,12 +1158,12 @@ socket.addEventListener("playback_command", (event) => {
   if (command === "pause") player.pause();
   if (command === "wait") {
     player.pause();
-    store.set({ recoveryNotice: event.detail.message || "O conselho reorganiza o pensamento." });
+    store.set({ recoveryNotice: event.detail.message || "O raciocínio continua em segundo plano." });
   }
   if (command === "start" && player.unlocked && (store.get().activeSession?.auto_tts ?? store.get().config.auto_tts)) player.resume();
   if (command === "resume" || command === "play") {
     player.resume();
-    if (event.detail.reason === "buffer_recovered") store.set({ recoveryNotice: "" });
+    if (["buffer_recovered", "raciocinio_recuperado"].includes(event.detail.reason)) store.set({ recoveryNotice: "", recoveryCharacterId: "" });
   }
   if (command === "stop") player.stop();
   if (command === "discard_pending") {
@@ -1135,8 +1186,9 @@ socket.addEventListener("session_completed", (event) => {
 });
 socket.addEventListener("warning", (event) => {
   const message = event.detail.message || "O motor local informou uma condição incomum.";
-  if (event.detail.code === "BUFFER_STARVATION") store.set({ recoveryNotice: "O conselho reorganiza o pensamento. A reprodução retomará com dois áudios prontos." });
-  toast(message, "info");
+  const currentId = store.get().preparation?.current_character_id || store.get().metrics?.next_agent || "";
+  if (event.detail.code === "BUFFER_STARVATION") store.set({ recoveryNotice: "O raciocínio continua em segundo plano.", recoveryCharacterId: currentId });
+  else store.set({ recoveryNotice: message, recoveryCharacterId: currentId });
 });
 socket.addEventListener("error", (event) => toast(event.detail.message || "Falha na sessão local.", "error", 6500));
 

@@ -11,18 +11,46 @@ na sua máquina.
 > Personagens são interpretações ficcionais e procedurais, não representações históricas ou
 > doutrinárias exatas.
 
-## Requisitos
+## Pré-requisitos
 
-- Python 3.11 ou mais recente;
-- [Ollama](https://ollama.com/) instalado e em execução local;
-- pelo menos um modelo de texto já instalado no Ollama;
+- Python 3.11 ou mais recente, com `venv` e `pip`;
+- [Ollama](https://ollama.com/) instalado e em execução local em `127.0.0.1:11434`;
+- pelo menos um modelo de texto já instalado no Ollama, recomendado: `qwen3.5:4b` ou `qwen3:1.7b`;
 - eSpeak NG com uma voz `pt-br` ou `pt` disponível;
+- SQLite 3, usado pelo banco local da aplicação;
 - navegador atual com suporte a JavaScript ES Modules e reprodução de WAV.
 
 Não há processo de build do frontend. Depois da instalação das dependências Python e dos
 programas locais, o jogo funciona sem internet.
 
-## Instalação no Linux
+## Instalação rápida no Linux/WSL Debian ou Ubuntu
+
+Na raiz do repositório, cole o bloco abaixo. Ele instala pacotes do sistema, instala o
+Ollama se ainda não existir, inicia o serviço local, baixa o modelo recomendado, prepara o
+ambiente Python e abre a aplicação.
+
+```bash
+sudo apt-get update && \
+sudo apt-get install -y python3 python3-venv python3-pip curl ca-certificates espeak-ng sqlite3 && \
+command -v ollama >/dev/null 2>&1 || curl -fsSL https://ollama.com/install.sh | sh && \
+(pgrep -x ollama >/dev/null || (ollama serve >/tmp/cronotreta-ollama.log 2>&1 &)) && \
+until curl -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1; do sleep 1; done && \
+ollama pull qwen3.5:4b && \
+chmod +x scripts/setup.sh scripts/run.sh && \
+scripts/setup.sh && \
+scripts/run.sh
+```
+
+Se a máquina tiver pouca memória, troque a linha do modelo por:
+
+```bash
+ollama pull qwen3:1.7b
+```
+
+O comando acima usa `sudo` apenas para instalar pacotes do sistema. A aplicação, o banco
+SQLite, os WAVs e os logs ficam no diretório local do projeto.
+
+## Instalação manual no Linux
 
 O script verifica a versão do Python, cria `.venv`, instala `requirements.txt`, cria os
 diretórios locais e informa o estado de Ollama e eSpeak. Ele não instala programas do sistema

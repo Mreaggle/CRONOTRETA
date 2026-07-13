@@ -186,6 +186,9 @@ button, a, input, select, textarea { outline: none; }
 .dialogue-panel { min-height: 55vh; max-height: calc(100vh - 315px); padding: 12px; overflow-y: auto; scroll-behavior: smooth; background: rgba(8,12,20,.5); border: 1px solid var(--line); border-radius: 12px; }
 .dialogue-turn { display: grid; grid-template-columns: 48px minmax(0,1fr); gap: 12px; max-width: 860px; margin: 0 auto 12px; padding: 15px; border: 1px solid rgba(170,161,146,.13); border-left: 2px solid var(--character); border-radius: 7px 13px 13px 7px; background: linear-gradient(100deg, var(--character-soft), rgba(21,25,35,.92) 33%); animation: turn-in .28s ease-out; }
 .dialogue-turn.speaking { box-shadow: 0 0 0 1px var(--character-soft), 0 12px 32px rgba(0,0,0,.22); }
+.raciocinio-notice { display: grid; grid-template-columns: 48px minmax(0,1fr); gap: 12px; max-width: 860px; margin: 0 auto 12px; padding: 13px 15px; border: 1px dashed var(--character); border-left: 2px solid var(--character); border-radius: 7px 13px 13px 7px; color: #d8d0c5; background: linear-gradient(100deg, var(--character-soft), rgba(14,18,27,.82) 36%); opacity: .9; animation: turn-in .28s ease-out; }
+.raciocinio-notice .turn-avatar { opacity: .7; }
+.raciocinio-notice .turn-body p { color: #cfc7bb; font-style: italic; }
 .user-intervention { max-width: 760px; margin: 10px auto 16px; padding: 13px 15px; display: grid; grid-template-columns: 38px minmax(0,1fr); gap: 10px; color: #ddd4e9; background: rgba(83,65,113,.18); border: 1px solid rgba(143,117,181,.36); border-radius: 12px; }
 .user-symbol { width: 34px; aspect-ratio: 1; display: grid; place-items: center; color: #a891ce; border: 1px solid rgba(168,145,206,.6); border-radius: 50%; }
 .user-intervention .turn-meta strong { color: #c7b3e5; }

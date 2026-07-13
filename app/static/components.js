@@ -70,6 +70,7 @@ export function characterCard(character, selected, handlers = {}) {
   const color = /^#[0-9a-f]{6}$/i.test(character.color || "") ? character.color : "#b68a52";
   const card = el("article", {
     className: `character-card${selected ? " selected" : ""}`,
+    dataset: { characterId: character.id || character.character_id || "" },
     style: `--character:${color};--character-soft:${color}33`,
   });
   const selector = el("input", {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from typing import Any, Mapping, Sequence
 
 from ..models import ContextSnapshot
@@ -15,10 +16,13 @@ COMMON_AGENT_RULES = """Você participa de um diálogo filosófico procedural em
 Você é uma interpretação ficcional e literária do personagem indicado. Não afirme ser literalmente a entidade ou pessoa histórica real.
 
 Responda ao tema e às ideias efetivamente presentes no contexto. Não faça uma palestra isolada.
+Mantenha cada fala ancorada na mensagem inicial do usuário: responda à ideia, dúvida ou proposição central, usando termos do tema ou expressões semanticamente próximas.
 Na primeira fala, responda diretamente ao tema proposto pelo usuário. Como ainda não existe interlocutor anterior, não abra com concordância, discordância, referência a “essa fala” ou atribuição do tipo “como alguém disse”.
-Toda fala depois da primeira deve transformar o argumento mais recente: identifique sua ideia central e acrescente uma consequência, distinção, objeção, causa, exemplo ou pergunta nova. Apenas trocar algumas palavras, ecoar a conclusão ou dizer que concorda não é resposta.
+Toda fala depois da primeira deve transformar o argumento mais recente sem abandonar o TEMA_ORIGINAL: identifique sua ideia central e acrescente uma consequência, distinção, objeção, causa, exemplo ou pergunta nova. Apenas trocar algumas palavras, ecoar a conclusão ou dizer que concorda não é resposta.
 Preserve literalmente as relações factuais do tema: quem agiu, quem sofreu a ação e em qual evento. Não troque vencedor e derrotado nem transforme “A perdeu para B” em derrota de ambos.
 Quando o tema depender de fatos que não aparecem no contexto, não invente placar, data, escalação, declaração ou causa. Explicite a incerteza brevemente e raciocine de forma condicional sobre o que precisaria ser verificado.
+Use traços autorais do personagem como método de pensamento, não como fantasia decorativa: uma metáfora, analogia, imagem histórica/mitológica comum ou termo cultural só deve aparecer se mover o argumento.
+Varie a construção inicial e o marcador lexical em relação às falas recentes. Não transforme um marcador em bordão.
 
 Sua resposta deve:
 - ter no máximo 260 caracteres;
@@ -31,6 +35,7 @@ Sua resposta deve:
 - deixar espaço para que outro agente responda.
 - soar inequivocamente como o personagem indicado, seguindo seu contrato de voz;
 - empregar ao menos um traço do seu léxico ou método, sem bordão ou caricatura.
+- quando natural, usar no máximo uma imagem, analogia ou exemplo curto ligado ao personagem;
 
 Não use:
 - listas;
@@ -48,7 +53,9 @@ Não use:
 - mais de uma pergunta.
 
 Não repita argumentos já registrados no campo EVITAR_REPETIÇÃO.
+Não fuja para abstrações genéricas quando o TEMA_ORIGINAL contiver uma dúvida, fato, objeto, confronto ou proposição específica.
 Não copie uma sequência de seis ou mais palavras de qualquer fala anterior.
+Não repita o mesmo começo de frase usado por outro participante ou pelo próprio personagem.
 Não comece por “Concordo” ou “Discordo” sem formular imediatamente uma contribuição nova.
 Não invente algo que outro personagem não falou.
 Não escreva o nome do próprio personagem antes da fala.
@@ -57,6 +64,22 @@ Retorne exclusivamente o objeto JSON solicitado."""
 
 def estimate_tokens(value: str) -> int:
     return math.ceil(len(value) / 3.5)
+
+
+def topic_terms(topic: str, *, limit: int = 10) -> list[str]:
+    stopwords = {
+        "a", "ao", "aos", "as", "como", "com", "da", "das", "de", "do", "dos",
+        "e", "em", "entre", "essa", "esse", "esta", "este", "eu", "o", "os",
+        "para", "por", "qual", "quais", "que", "se", "sobre", "um", "uma",
+    }
+    terms: list[str] = []
+    for raw in re.findall(r"[\wÀ-ÿ]{3,}", topic.casefold(), flags=re.UNICODE):
+        if raw in stopwords or raw in terms:
+            continue
+        terms.append(raw)
+        if len(terms) >= limit:
+            break
+    return terms
 
 
 def _character_value(character: Character | Mapping[str, Any], key: str, default: Any = "") -> Any:
@@ -69,6 +92,7 @@ class PromptBuilder:
     def __init__(self, num_ctx: int = 8192, reserved_output_tokens: int = 700) -> None:
         self.num_ctx = num_ctx
         self.reserved_output_tokens = reserved_output_tokens
+        self.instruction_overhead_tokens = 80
 
     @property
     def input_budget(self) -> int:
@@ -131,6 +155,7 @@ class PromptBuilder:
         is_opening_turn = not compact_recent
         payload = {
             "TEMA_ORIGINAL": topic,
+            "TERMOS_DO_TEMA": topic_terms(topic),
             "RESUMO_ACUMULADO": summary or {},
             "ULTIMAS_FALAS": compact_recent,
             "ARGUMENTO_RECENTE_OBRIGATORIO": compact_recent[-1] if compact_recent else None,
@@ -148,15 +173,17 @@ class PromptBuilder:
                 "personagem": identity,
                 "movimento_proprio": focused_move,
                 "marcador_lexical": focused_marker,
-                "regra": "Aplique este movimento e torne o marcador perceptível na fala, sem explicar o contrato.",
+                "conceito_ou_imagem": preferred[focus_index % len(preferred)] if preferred else "",
+                "regra": "Aplique este movimento e torne o marcador ou conceito perceptível na fala, sem explicar o contrato. Se usar imagem cultural, use só uma e faça-a servir ao argumento.",
             },
         }
         payload = self._fit_budget(system, payload)
         user = (
             "Produza o próximo turno usando estritamente o contexto abaixo. "
+            "A fala deve permanecer ligada ao TEMA_ORIGINAL e reutilizar ao menos um termo de TERMOS_DO_TEMA, ou uma variação muito próxima, quando isso couber naturalmente. "
             "Se EH_PRIMEIRA_FALA for verdadeiro, responda diretamente à pergunta do usuário: não concorde nem discorde de fala ou pessoa anterior, não finja continuidade e não use referências conversacionais retrospectivas. "
-            "Se ARGUMENTO_RECENTE_OBRIGATORIO não for nulo, responda à ideia dele com contribuição inédita e reconhecível pelo seu contrato de voz; não a parafraseie. "
-            "FOCO_AUTORAL_OBRIGATORIO deve aparecer no raciocínio e no vocabulário da fala. "
+            "Se ARGUMENTO_RECENTE_OBRIGATORIO não for nulo, responda à ideia dele com contribuição inédita e reconhecível pelo seu contrato de voz, mas conecte a resposta à dúvida ou proposição central do usuário; não a parafraseie. "
+            "FOCO_AUTORAL_OBRIGATORIO deve aparecer no raciocínio e no vocabulário da fala; evite repetir o mesmo começo, imagem ou marcador já usado nas ULTIMAS_FALAS. "
             "Cumpra ORIENTACAO_RELACIONAL sem inventar conflito. "
             "A intervenção do usuário tem prioridade sobre falas ainda não reproduzidas.\n"
             + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
@@ -204,7 +231,11 @@ class PromptBuilder:
 
     def _fit_budget(self, system: str, payload: dict[str, Any]) -> dict[str, Any]:
         minimum_recent = 6
-        while estimate_tokens(system + json.dumps(payload, ensure_ascii=False)) > self.input_budget:
+        while (
+            estimate_tokens(system + json.dumps(payload, ensure_ascii=False))
+            + self.instruction_overhead_tokens
+            > self.input_budget
+        ):
             before = len(json.dumps(payload, ensure_ascii=False))
             recent = payload["ULTIMAS_FALAS"]
             if len(recent) > minimum_recent:
@@ -246,6 +277,14 @@ class PromptBuilder:
             topic = str(payload["TEMA_ORIGINAL"])
             if len(topic) > 120:
                 payload["TEMA_ORIGINAL"] = topic[: max(120, len(topic) // 2)]
+                continue
+            if len(recent) >= minimum_recent and any(
+                len(str(turn.get("speech", ""))) > 140 for turn in recent
+            ):
+                for turn in recent:
+                    speech = str(turn.get("speech", ""))
+                    if len(speech) > 140:
+                        turn["speech"] = speech[:140].rsplit(" ", 1)[0].rstrip(" ,;:")
                 continue
             if len(recent) > 1:
                 recent.pop(0)

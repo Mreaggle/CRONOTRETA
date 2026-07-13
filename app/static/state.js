@@ -52,6 +52,7 @@ let state = {
   technicalOpen: false,
   interventionNotice: "",
   recoveryNotice: "",
+  recoveryCharacterId: "",
   loading: false,
 };
 
@@ -116,6 +117,7 @@ export const store = {
       metrics: {},
       paused: false,
       recoveryNotice: "",
+      recoveryCharacterId: "",
       interventionNotice: "",
     };
     listeners.forEach((listener) => listener(state));

@@ -15,12 +15,12 @@ from typing import Any
 from app.config import BUFFER_POLICIES, Settings, low_resource_mode
 from app.database import Database, utc_now
 from app.models import CouncilError, SessionStatus, Stance, can_transition
-from app.schemas import SPEECH_JSON_SCHEMA
+from app.schemas import SPEECH_JSON_SCHEMA, GeneratedSpeech
 from app.services.buffer_manager import adaptive_minimum_ready_turns
 from app.services.character_store import CharacterStore
 from app.services.events import SessionEventBroker
 from app.services.markdown_exporter import MarkdownExporter
-from app.services.prompt_builder import PromptBuilder
+from app.services.prompt_builder import PromptBuilder, topic_terms
 from app.services.rhetorical_policy import RhetoricalDecision, RhetoricalPolicy
 from app.services.speaker_scheduler import SpeakerScheduler
 from app.services.summarizer import FINAL_SCHEMA, SUMMARY_SCHEMA, fallback_final
@@ -29,6 +29,10 @@ from app.services.validators import (
     has_false_opening_anchor,
     is_near_duplicate,
 )
+
+DEGRADED_START_MIN_READY_TURNS = 3
+DEGRADED_START_REPAIRED_THRESHOLD = 3
+DEGRADED_START_FAILURE_THRESHOLD = 2
 
 
 class SessionNotFound(CouncilError):
@@ -96,7 +100,7 @@ class DialogueEngine:
         self.tts = tts
         self.events = events
         self.exporter = MarkdownExporter()
-        self.validator = ResponseValidator()
+        self.validator = ResponseValidator(similarity_threshold=0.72)
         self.rhetorical_policy = RhetoricalPolicy()
         self.runtimes: dict[str, SessionRuntime] = {}
         self._runtime_lock = asyncio.Lock()
@@ -412,8 +416,9 @@ class DialogueEngine:
                         session["status"] == "preparing"
                         and metrics["ready_turns"] < metrics["minimum_ready_turns"]
                     )
+                    fill_multiplier = 2.6 if session["status"] == "preparing" else 2.0
                     if tts_backlog < tts_backlog_limit and (
-                        metrics["ready_seconds"] < target * 2 or needs_startup_turns
+                        metrics["ready_seconds"] < target * fill_multiplier or needs_startup_turns
                     ) and pending_model == 0:
                         runtime.sequence += 1
                         await runtime.generation_queue.put(
@@ -496,12 +501,20 @@ class DialogueEngine:
             result.value.speech,
             is_opening_turn=is_opening_turn,
         )
-        conflicts = [item for item in (stance_conflict, speech_conflict) if item]
-        if conflicts:
+        if speech_conflict:
             result.valid = False
             result.errors.extend(
-                f"relação retórica incompatível: {conflict}" for conflict in conflicts
+                f"relação retórica incompatível: {conflict}"
+                for conflict in [item for item in (stance_conflict, speech_conflict) if item]
             )
+        elif stance_conflict:
+            # Modelos pequenos frequentemente acertam a polaridade no texto e
+            # erram apenas o rótulo JSON. Canonizar aqui evita uma chamada
+            # emergencial cara para um problema que a barreira final já tratava
+            # como metadado reparável.
+            result.value.stance = Stance(decision.movement)
+            result.repaired = True
+            result.errors.append(f"stance canonizado para {decision.movement}")
 
     async def _generate_speech(self, runtime: SessionRuntime, epoch: int) -> None:
         session = self._require_session(runtime.session_id)
@@ -568,6 +581,22 @@ class DialogueEngine:
                 "num_predict": 100 if recovery_mode else 120,
             }
         )
+
+        async def emit_generation_status(message: str, stage: str = "gerando_argumentos") -> None:
+            payload = self._progress(
+                runtime,
+                character["name"],
+                stage,
+                status_message=message,
+                current_character_id=speaker_id,
+            )
+            await self.events.emit(runtime.session_id, "preparation_progress", payload)
+
+        def generation_wait_message() -> str:
+            if runtime.consecutive_generation_failures >= 2:
+                return f"{character['name']} está formulando argumentos irrefutáveis..."
+            return f"{character['name']} está raciocinando..."
+
         await self.events.emit(
             runtime.session_id,
             "preparation_progress",
@@ -575,6 +604,8 @@ class DialogueEngine:
                 runtime,
                 character["name"],
                 "aquecendo_modelo" if not runtime.generation_latencies else "gerando_argumentos",
+                status_message=generation_wait_message(),
+                current_character_id=speaker_id,
             ),
         )
         started = time.perf_counter()
@@ -597,6 +628,321 @@ class DialogueEngine:
         )
         repaired = result.repaired
         notes = list(result.errors)
+        generated_from_rescue: Any | None = None
+        divergent_rescue_attempted = False
+
+        async def local_continuation(reason: str) -> GeneratedSpeech | None:
+            """Airbag anti-loop: mantém o diálogo andando quando o modelo trava.
+
+            Esta rota não substitui o modelo em condições normais. Ela entra
+            somente depois de uma falha/repetição persistente e ainda passa
+            pelas barreiras finais de duplicidade e polaridade antes de virar
+            turno real.
+            """
+            terms = topic_terms(str(session["topic"]))
+            if not terms:
+                terms = [
+                    word
+                    for word in str(session["topic"]).replace("?", " ").split()
+                    if len(word) > 3
+                ][:4]
+            focus = " e ".join(terms[:2]) if len(terms) >= 2 else (terms[0] if terms else "o tema")
+            secondary = terms[2] if len(terms) >= 3 else (terms[-1] if terms else "essa ideia")
+            marker_values = [
+                str(marker).strip()
+                for marker in character.get("lexical_markers", [])
+                if str(marker).strip()
+            ]
+            marker = marker_values[0] if marker_values else "clareza"
+            concepts = [
+                str(item).strip()
+                for item in character.get("preferred_concepts", [])
+                if str(item).strip()
+            ]
+            concept = concepts[0] if concepts else secondary
+            persona_images = {
+                "satanas": ("máscara", "quem paga o preço"),
+                "jesus-cristo": ("ferida", "quem fica à margem"),
+                "buda": ("mente inquieta", "onde o sofrimento nasce"),
+                "exu": ("encruzilhada", "qual porteira se abre"),
+            }
+            image, test = persona_images.get(
+                speaker_id,
+                (concept, "qual consequência concreta aparece"),
+            )
+            interlocutor_names = [name for name in participant_names if name != character["name"]]
+            interlocutor = (
+                catalog.get(last_speaker, {}).get("name")
+                if last_speaker and last_speaker in catalog and catalog[last_speaker]["name"] != character["name"]
+                else (interlocutor_names[0] if interlocutor_names else "")
+            )
+            recent_speeches = [str(turn["speech"]) for turn in turns[-12:]]
+            prefix = f"{interlocutor}, " if interlocutor and not is_opening_turn else ""
+
+            if is_opening_turn:
+                templates = {
+                    "pergunta": [
+                        f"Se {focus} passa pela imagem da {image}, que consequência concreta precisa ser examinada antes de aceitar a tese do usuário?",
+                        f"Em {focus}, que prova prática mostra {test} antes de chamar a ideia de verdadeira?",
+                    ],
+                    "provocacao": [
+                        f"{focus.capitalize()} não deve virar ornamento verbal: a {image} precisa mostrar que custo impõe à vida concreta.",
+                    ],
+                    "discordancia": [
+                        f"Contesto a resposta fácil sobre {focus}; sem {concept}, a {image} vira só uma máscara para não pensar.",
+                    ],
+                    "concordancia": [
+                        f"{focus.capitalize()} merece acolhida parcial, desde que {marker} mostre sua consequência concreta e não apenas uma bela intenção.",
+                    ],
+                    "sintese": [
+                        f"Em síntese, {focus} junta uma dúvida e uma exigência: entender a {image} sem abandonar sua consequência concreta.",
+                    ],
+                    "nuance": [
+                        f"{focus.capitalize()} pede distinção: uma coisa é a intenção declarada, outra é o que a {image} revela no efeito concreto.",
+                    ],
+                }
+            else:
+                templates = {
+                    "pergunta": [
+                        f"{prefix}se {focus} passa pela {image}, que consequência concreta sustenta o argumento que você acabou de propor?",
+                        f"{prefix}em {focus}, que prova mostra {test} sem cair em mera repetição?",
+                    ],
+                    "provocacao": [
+                        f"{prefix}contesto a facilidade da resposta: em {focus}, a {image} revela um custo oculto antes de chamar isso de verdade.",
+                        f"{prefix}o ponto incômodo é este: {focus} sem {concept} vira frase bonita e pouca transformação real.",
+                    ],
+                    "discordancia": [
+                        f"{prefix}contesto essa rota: {focus} não se sustenta sem mostrar onde {concept} muda a consequência prática da tese.",
+                        f"{prefix}não aceito reduzir {focus} a consenso; a {image} ainda esconde a tensão principal.",
+                    ],
+                    "concordancia": [
+                        f"{prefix}concordo com esse limite, mas {focus} ainda precisa de {concept} para não virar uma afirmação vazia.",
+                        f"{prefix}aceito parte da premissa: {focus} ganha força quando a {image} mostra sua consequência concreta.",
+                    ],
+                    "sintese": [
+                        f"{prefix}em síntese, {focus} não pede vencedor; pede uma distinção em que a {image} preserve a tensão e avance a ideia.",
+                        f"{prefix}a síntese possível é estreita: {focus} vale quando {concept} impede tanto fuga quanto repetição.",
+                    ],
+                    "nuance": [
+                        f"{prefix}faço uma ressalva: {focus} muda de sentido quando passa da intenção para a consequência concreta.",
+                        f"{prefix}a {image} ajuda a separar motivo, efeito e responsabilidade em {focus} antes de concluir.",
+                    ],
+                }
+            candidate_texts = templates.get(rhetorical.movement, templates["nuance"])
+            keywords = list(dict.fromkeys([*terms[:3], marker, concept]))[:5]
+            references = [interlocutor] if interlocutor and not is_opening_turn else []
+            addressed_turn_id = str(turns[-1]["id"]) if turns and not is_opening_turn else None
+
+            for speech in candidate_texts:
+                speech = " ".join(speech.split()).strip()
+                if len(speech) > 260:
+                    speech = speech[:257].rsplit(" ", 1)[0].rstrip(" ,;:") + "."
+                if self.rhetorical_policy.speech_conflict(
+                    rhetorical,
+                    speech,
+                    is_opening_turn=is_opening_turn,
+                ):
+                    continue
+                if is_opening_turn and has_false_opening_anchor(speech, participant_names):
+                    continue
+                if is_near_duplicate(speech, recent_speeches, self.validator.similarity_threshold):
+                    continue
+                self.logger.warning(
+                    "Continuação local anti-loop usada session=%s reason=%s movement=%s",
+                    runtime.session_id,
+                    reason,
+                    rhetorical.movement,
+                )
+                await self.events.emit(
+                    runtime.session_id,
+                    "warning",
+                    {
+                        "code": "LOCAL_CONTINUATION_FALLBACK",
+                        "message": f"{character['name']} consolidou uma fala de continuidade para evitar travamento.",
+                    },
+                )
+                notes.append(f"continuação local anti-loop: {reason}")
+                return GeneratedSpeech(
+                    speech=speech,
+                    stance=Stance(rhetorical.movement),
+                    references=references,
+                    addressed_turn_id=addressed_turn_id,
+                    keywords=keywords,
+                )
+            return None
+
+        async def divergent_rescue(reason: str, details: str = "") -> Any | None:
+            nonlocal divergent_rescue_attempted
+            divergent_rescue_attempted = True
+            forbidden_speeches = [str(turn["speech"]) for turn in turns[-12:]]
+            marker_values = [
+                str(marker).strip()
+                for marker in character.get("lexical_markers", [])
+                if str(marker).strip()
+            ]
+            marker_hint = ", ".join(marker_values[:4]) or "um termo caracteristico"
+            term_hint = ", ".join(topic_terms(str(session["topic"]))) or str(session["topic"])[:120]
+            interlocutor_names = [name for name in participant_names if name != character["name"]]
+            interlocutor_hint = ", ".join(interlocutor_names[:4]) or "outro participante"
+            recent_anchor = (
+                str(turns[-1]["speech"])[:220]
+                if turns and not is_opening_turn
+                else str(session["topic"])[:220]
+            )
+            compact_forbidden = "\n".join(
+                f"- {speech[:220]}" for speech in forbidden_speeches[-6:]
+            )
+            if is_opening_turn and not forbidden_speeches:
+                rescue_instruction = (
+                    "TENTATIVA DE ABERTURA COM FOCO AUTORAL.\n"
+                    f"Motivo do descarte: {reason}.\n"
+                    + (f"Detalhes: {details}\n" if details else "")
+                    + f"Personagem: {character['name']}.\n"
+                    f"Tema original do usuario: {session['topic']}.\n"
+                    f"Termos ancora do tema: {term_hint}.\n"
+                    f"Essencia do personagem: {character.get('agent_prompt', '')}\n"
+                    f"Lexico/metodo a preservar: {marker_hint}.\n"
+                    "Este e o primeiro turno: responda diretamente a ideia, duvida ou proposicao central do usuario. "
+                    "Nao concorde, nao discorde de participante anterior e nao cite falas passadas. "
+                    "Use pelo menos um termo do tema ou uma variacao proxima. "
+                    "Escreva uma fala curta, concreta, com uma ideia central, voz do personagem e pontuacao final. "
+                    "Retorne exclusivamente um objeto JSON completo no schema pedido, sem Markdown, "
+                    "sem bloco Thinking e sem explicacao do raciocinio."
+                )
+            else:
+                rescue_instruction = (
+                    "TENTATIVA DE EMERGENCIA DIVERGENTE.\n"
+                    f"Motivo do descarte: {reason}.\n"
+                    + (f"Detalhes: {details}\n" if details else "")
+                    + f"Personagem: {character['name']}.\n"
+                    f"Tema original do usuario: {session['topic']}.\n"
+                    f"Termos ancora do tema: {term_hint}.\n"
+                    f"Interlocutores que podem ser mencionados: {interlocutor_hint}.\n"
+                    f"Argumento ou tema a responder agora: {recent_anchor}.\n"
+                    f"Movimento retorico esperado: {rhetorical.movement}.\n"
+                    f"Essencia do personagem: {character.get('agent_prompt', '')}\n"
+                    f"Lexico/metodo a preservar: {marker_hint}.\n"
+                    "O modelo entrou em repeticao, formato invalido ou resposta fraca. "
+                    "Nao tente corrigir a resposta anterior; produza uma nova fala. "
+                    "Mantenha foco na ideia central do usuario, responda tambem ao interlocutor recente "
+                    "e mencione explicitamente outro personagem pelo nome se isso tornar a resposta mais dialogica. "
+                    "Mude o eixo da contribuicao: use uma distincao, consequencia, exemplo, objeção ou pergunta "
+                    "que ainda nao apareceu, preservando a voz do personagem.\n"
+                    "E proibido repetir, parafrasear de perto ou reutilizar cinco palavras consecutivas "
+                    "das falas abaixo:\n"
+                    f"{compact_forbidden or '- nenhuma fala anterior'}\n"
+                    "Retorne exclusivamente um objeto JSON completo no schema pedido, sem Markdown, "
+                    "sem bloco Thinking e sem explicacao do raciocinio."
+                )
+            rescue_prompt = [*prompt, {"role": "user", "content": rescue_instruction}]
+            opening_rescue = is_opening_turn and not forbidden_speeches
+            rescue_options = {
+                **options,
+                "temperature": (
+                    min(0.9, max(0.65, float(session["temperature"])))
+                    if opening_rescue
+                    else min(0.98, max(0.75, float(session["temperature"]) + 0.1))
+                ),
+                "top_p": 0.9 if opening_rescue else 0.93,
+                "top_k": 30 if opening_rescue else 40,
+                "repeat_penalty": 1.12 if opening_rescue else 1.25,
+                "repeat_last_n": 256,
+                "num_predict": 130,
+                "seed": int((time.time() * 1_000_000) % 2_147_483_647),
+            }
+            await emit_generation_status(generation_wait_message(), "reformulando_argumento")
+            self.logger.warning(
+                "Prompt emergencial anti-loop acionado session=%s failures=%s reason=%s",
+                runtime.session_id,
+                runtime.consecutive_generation_failures,
+                reason,
+            )
+            await self.events.emit(
+                runtime.session_id,
+                "warning",
+                {
+                    "code": "MODEL_DIVERGENT_FALLBACK",
+                    "message": f"{character['name']} está tentando outro caminho para responder ao tema.",
+                },
+            )
+            rescue_raw = await self._ollama_chat(
+                model=str(session["model"]),
+                messages=rescue_prompt,
+                schema=SPEECH_JSON_SCHEMA,
+                options=rescue_options,
+            )
+            rescue_result = self.validator.validate(
+                rescue_raw,
+                speaker_name=character["name"],
+                participant_names=participant_names,
+                recent_speeches=forbidden_speeches,
+                personality_markers=character.get("lexical_markers", []),
+                is_opening_turn=is_opening_turn,
+            )
+            self._apply_rhetorical_validation(
+                rescue_result,
+                rhetorical,
+                is_opening_turn=is_opening_turn,
+            )
+            if rescue_result.valid and rescue_result.value is not None:
+                notes.append(f"prompt emergencial anti-loop usado: {reason}")
+                return rescue_result.value
+            try:
+                rescued = self.validator.fallback(
+                    rescue_raw,
+                    speaker_name=character["name"],
+                    participant_names=participant_names,
+                    recent_speeches=forbidden_speeches,
+                    personality_markers=[] if opening_rescue else marker_values,
+                    is_opening_turn=is_opening_turn,
+                )
+            except ValueError as exc:
+                notes.extend(rescue_result.errors)
+                self.logger.warning(
+                    "Prompt emergencial anti-loop também falhou session=%s reason=%s error=%s",
+                    runtime.session_id,
+                    reason,
+                    exc,
+                )
+                return None
+            notes.append(f"prompt emergencial anti-loop reparado: {reason}")
+            return rescued
+
+        async def defer_failure_if_buffering() -> bool:
+            if await self._maybe_ready(runtime):
+                return True
+            session_state = self._require_session(runtime.session_id)["status"]
+            metrics = self._metrics(runtime.session_id, runtime)
+            tts_backlog = runtime.tts_queue.qsize() + runtime.tts_active
+            buffered_or_pending = sum(
+                1
+                for turn in self.database.get_turns(runtime.session_id)
+                if str(turn["status"]) in {"ready", "tts_pending"}
+            )
+            if buffered_or_pending >= DEGRADED_START_MIN_READY_TURNS:
+                await asyncio.sleep(0.05)
+                if await self._maybe_ready(runtime):
+                    return True
+            if (
+                session_state == "preparing"
+                and metrics["fallback_pressure"]
+                and (
+                    tts_backlog > 0
+                    or buffered_or_pending >= DEGRADED_START_MIN_READY_TURNS
+                )
+            ):
+                self.logger.warning(
+                    "Falha de geração adiada para preservar buffer parcial session=%s "
+                    "ready_turns=%s pending_or_ready=%s tts_backlog=%s failures=%s",
+                    runtime.session_id,
+                    metrics["ready_turns"],
+                    buffered_or_pending,
+                    tts_backlog,
+                    runtime.consecutive_generation_failures,
+                )
+                return True
+            return False
+
         if not result.valid:
             repeated_output = any("repete" in error for error in result.errors)
             personality_failure = any(
@@ -611,15 +957,29 @@ class DialogueEngine:
                 or rhetorical_failure
                 or opening_failure
             )
+            rescued = await divergent_rescue(
+                "resposta do modelo inválida",
+                "; ".join(result.errors),
+            )
+            if rescued is not None:
+                generated_from_rescue = rescued
+                repaired = True
+            elif content_failure:
+                generated_from_rescue = await local_continuation(
+                    "prompt emergencial falhou após resposta inválida"
+                )
+                repaired = generated_from_rescue is not None
             repair_prompt = [*prompt]
             # Reapresentar uma cópia ao modelo pequeno tende a ancorá-lo ainda
             # mais nela. Para erros estruturais, porém, o objeto original ajuda
             # a correção do formato.
-            if not content_failure:
+            if generated_from_rescue is None and not content_failure:
                 repair_prompt.append(
                     {"role": "assistant", "content": self._raw_text(raw)}
                 )
-            if opening_failure:
+            if generated_from_rescue is not None:
+                repair_instruction = ""
+            elif opening_failure:
                 repair_instruction = (
                     "A abertura foi descartada porque fingia responder a uma fala anterior. "
                     "Este é o primeiro turno: responda diretamente ao TEMA_ORIGINAL, sem começar "
@@ -653,42 +1013,45 @@ class DialogueEngine:
                     + "; ".join(result.errors)
                     + ". Retorne outro objeto JSON completo, menor, sem emojis e válido."
                 )
-            repair_prompt.append({"role": "user", "content": repair_instruction})
-            repair_options = {
-                **options,
-                "temperature": (
-                    min(0.95, max(0.65, float(session["temperature"])))
-                    if content_failure
-                    else 0.2
-                ),
-                "top_p": 0.9 if content_failure else 0.8,
-                "top_k": 20,
-                "repeat_penalty": 1.3 if content_failure else 1.15,
-                "num_predict": 160,
-            }
-            retry_raw = await self._ollama_chat(
-                model=str(session["model"]),
-                messages=repair_prompt,
-                schema=SPEECH_JSON_SCHEMA,
-                options=repair_options,
-            )
-            result = self.validator.validate(
-                retry_raw,
-                speaker_name=character["name"],
-                participant_names=participant_names,
-                recent_speeches=[turn["speech"] for turn in turns[-12:]],
-                personality_markers=character.get("lexical_markers", []),
-                is_opening_turn=is_opening_turn,
-            )
-            self._apply_rhetorical_validation(
-                result,
-                rhetorical,
-                is_opening_turn=is_opening_turn,
-            )
-            raw = retry_raw
-            repaired = True
-            notes.extend(result.errors)
-        if result.valid and result.value is not None:
+            if generated_from_rescue is None:
+                repair_prompt.append({"role": "user", "content": repair_instruction})
+                repair_options = {
+                    **options,
+                    "temperature": (
+                        min(0.95, max(0.65, float(session["temperature"])))
+                        if content_failure
+                        else 0.2
+                    ),
+                    "top_p": 0.9 if content_failure else 0.8,
+                    "top_k": 20,
+                    "repeat_penalty": 1.3 if content_failure else 1.15,
+                    "num_predict": 160,
+                }
+                retry_raw = await self._ollama_chat(
+                    model=str(session["model"]),
+                    messages=repair_prompt,
+                    schema=SPEECH_JSON_SCHEMA,
+                    options=repair_options,
+                )
+                result = self.validator.validate(
+                    retry_raw,
+                    speaker_name=character["name"],
+                    participant_names=participant_names,
+                    recent_speeches=[turn["speech"] for turn in turns[-12:]],
+                    personality_markers=character.get("lexical_markers", []),
+                    is_opening_turn=is_opening_turn,
+                )
+                self._apply_rhetorical_validation(
+                    result,
+                    rhetorical,
+                    is_opening_turn=is_opening_turn,
+                )
+                raw = retry_raw
+                repaired = True
+                notes.extend(result.errors)
+        if generated_from_rescue is not None:
+            generated = generated_from_rescue
+        elif result.valid and result.value is not None:
             generated = result.value
         else:
             try:
@@ -717,10 +1080,50 @@ class DialogueEngine:
                     },
                 )
                 if runtime.consecutive_generation_failures < 3:
-                    return
-                raise ValueError(
-                    "O modelo retornou três respostas consecutivas inválidas ou repetidas"
-                ) from exc
+                    rescued = (
+                        None
+                        if divergent_rescue_attempted
+                        else await divergent_rescue(
+                            "saída sem fala extraível ou fala repetida",
+                            str(exc),
+                        )
+                    )
+                    if rescued is not None:
+                        generated = rescued
+                        repaired = True
+                    else:
+                        local = await local_continuation(
+                            "fallback do validador falhou antes de três tentativas"
+                        )
+                        if local is None:
+                            await self._maybe_ready(runtime)
+                            return
+                        generated = local
+                        repaired = True
+                else:
+                    rescued = (
+                        None
+                        if divergent_rescue_attempted
+                        else await divergent_rescue(
+                            "saída sem fala extraível ou fala repetida",
+                            str(exc),
+                        )
+                    )
+                    if rescued is None:
+                        local = await local_continuation(
+                            "três respostas consecutivas inválidas ou repetidas"
+                        )
+                        if local is None:
+                            if await defer_failure_if_buffering():
+                                return
+                            raise ValueError(
+                                "O modelo retornou três respostas consecutivas inválidas ou repetidas"
+                            ) from exc
+                        generated = local
+                        repaired = True
+                    else:
+                        generated = rescued
+                        repaired = True
         # Defesa final: qualquer futura rota de reparo ou transformação deve
         # passar por esta barreira antes de persistir texto e agendar o áudio.
         stance_conflict = self.rhetorical_policy.stance_conflict(
@@ -742,10 +1145,46 @@ class DialogueEngine:
                 rhetorical.movement,
                 runtime.consecutive_generation_failures,
             )
-            if runtime.consecutive_generation_failures < 3:
-                return
-            raise ValueError(
-                "O modelo contrariou a relação retórica em três tentativas consecutivas"
+            rescued = (
+                None
+                if divergent_rescue_attempted
+                else await divergent_rescue(
+                    "polaridade textual incompatível com a relação retórica",
+                    str(speech_conflict),
+                )
+            )
+            if rescued is not None:
+                generated = rescued
+                repaired = True
+                speech_conflict = self.rhetorical_policy.speech_conflict(
+                    rhetorical,
+                    generated.speech,
+                    is_opening_turn=is_opening_turn,
+                )
+            if speech_conflict:
+                local = await local_continuation(
+                    "polaridade textual incompatível com a relação retórica"
+                )
+                if local is not None:
+                    generated = local
+                    repaired = True
+                    speech_conflict = self.rhetorical_policy.speech_conflict(
+                        rhetorical,
+                        generated.speech,
+                        is_opening_turn=is_opening_turn,
+                    )
+            if speech_conflict:
+                if runtime.consecutive_generation_failures < 3:
+                    await self._maybe_ready(runtime)
+                    return
+                if await defer_failure_if_buffering():
+                    return
+                raise ValueError(
+                    "O modelo contrariou a relação retórica em três tentativas consecutivas"
+                )
+            stance_conflict = self.rhetorical_policy.stance_conflict(
+                rhetorical,
+                str(generated.stance.value if hasattr(generated.stance, "value") else generated.stance),
             )
         if stance_conflict:
             # Depois de uma tentativa explícita de reparo, trate o rótulo JSON
@@ -773,11 +1212,23 @@ class DialogueEngine:
                 runtime.session_id,
                 runtime.consecutive_generation_failures,
             )
-            if runtime.consecutive_generation_failures < 3:
-                return
-            raise ValueError(
-                "O modelo simulou um interlocutor anterior em três aberturas consecutivas"
+            local = await local_continuation(
+                "primeira fala simulou interlocutor anterior"
             )
+            if local is not None:
+                generated = local
+                repaired = True
+            if is_opening_turn and (
+                has_false_opening_anchor(generated.speech, participant_names)
+                or bool(generated.references)
+                or generated.addressed_turn_id is not None
+            ):
+                if runtime.consecutive_generation_failures < 3:
+                    await self._maybe_ready(runtime)
+                    return
+                raise ValueError(
+                    "O modelo simulou um interlocutor anterior em três aberturas consecutivas"
+                )
         if is_near_duplicate(generated.speech, [turn["speech"] for turn in turns[-12:]]):
             runtime.consecutive_generation_failures += 1
             self.logger.warning(
@@ -793,9 +1244,29 @@ class DialogueEngine:
                     "message": "Uma fala repetida foi descartada; o conselho formulará outra ideia.",
                 },
             )
-            if runtime.consecutive_generation_failures < 3:
-                return
-            raise ValueError("O modelo repetiu falas em três tentativas consecutivas")
+            rescued = (
+                None
+                if divergent_rescue_attempted
+                else await divergent_rescue(
+                    "fala repetida antes do TTS",
+                    str(generated.speech),
+                )
+            )
+            if rescued is not None:
+                generated = rescued
+                repaired = True
+            if is_near_duplicate(generated.speech, [turn["speech"] for turn in turns[-12:]]):
+                local = await local_continuation("fala repetida antes do TTS")
+                if local is not None:
+                    generated = local
+                    repaired = True
+            if is_near_duplicate(generated.speech, [turn["speech"] for turn in turns[-12:]]):
+                if runtime.consecutive_generation_failures < 3:
+                    await self._maybe_ready(runtime)
+                    return
+                if await defer_failure_if_buffering():
+                    return
+                raise ValueError("O modelo repetiu falas em três tentativas consecutivas")
         runtime.consecutive_generation_failures = 0
         latency = time.perf_counter() - started
         runtime.generation_latencies.append(latency)
@@ -833,7 +1304,13 @@ class DialogueEngine:
         await self.events.emit(
             runtime.session_id,
             "preparation_progress",
-            self._progress(runtime, character["name"], "preparando_vozes"),
+            self._progress(
+                runtime,
+                character["name"],
+                "raciocinando",
+                status_message=f"{character['name']} está raciocinando...",
+                current_character_id=speaker_id,
+            ),
         )
 
     async def _tts_worker(self, runtime: SessionRuntime, worker_number: int) -> None:
@@ -868,12 +1345,24 @@ class DialogueEngine:
                     )
                     await self._publish_ready_in_order(runtime)
                     await self._maybe_ready(runtime)
-                    if runtime.starved and self._metrics(runtime.session_id, runtime)["ready_turns"] >= 2:
+                    metrics = self._metrics(runtime.session_id, runtime)
+                    recovery_ready_seconds = max(
+                        float(metrics["low_water_seconds"]),
+                        min(
+                            float(metrics["target_seconds"]),
+                            float(metrics["ewma_generation_seconds"]) * 0.6,
+                        ),
+                    )
+                    if (
+                        runtime.starved
+                        and metrics["ready_turns"] >= 1
+                        and metrics["ready_seconds"] >= recovery_ready_seconds
+                    ):
                         runtime.starved = False
                         await self.events.emit(
                             runtime.session_id,
                             "playback_command",
-                            {"command": "resume", "reason": "buffer_recovered"},
+                            {"command": "resume", "reason": "raciocinio_recuperado"},
                         )
                 finally:
                     runtime.tts_active = max(0, runtime.tts_active - 1)
@@ -884,7 +1373,7 @@ class DialogueEngine:
         except Exception as exc:
             await self._runtime_error(runtime, exc)
 
-    async def _maybe_ready(self, runtime: SessionRuntime) -> None:
+    async def _maybe_ready(self, runtime: SessionRuntime) -> bool:
         session = self._require_session(runtime.session_id)
         metrics = self._metrics(runtime.session_id, runtime)
         await self.events.emit(
@@ -894,8 +1383,13 @@ class DialogueEngine:
         )
         if (
             session["status"] == "preparing"
-            and metrics["ready_turns"] >= metrics["minimum_ready_turns"]
-            and metrics["ready_seconds"] >= metrics["target_seconds"]
+            and (
+                (
+                    metrics["ready_turns"] >= metrics["minimum_ready_turns"]
+                    and metrics["ready_seconds"] >= metrics["target_seconds"]
+                )
+                or metrics["degraded_start_available"]
+            )
         ):
             self._transition(runtime.session_id, "ready")
             await self.events.emit(
@@ -903,6 +1397,8 @@ class DialogueEngine:
                 "session_state",
                 {"status": "ready", "buffer": metrics},
             )
+            return True
+        return False
 
     async def _publish_ready_in_order(self, runtime: SessionRuntime) -> None:
         async with runtime.lock:
@@ -1006,13 +1502,13 @@ class DialogueEngine:
                     "warning",
                     {
                         "code": "BUFFER_STARVATION",
-                        "message": "O conselho reorganiza o pensamento",
+                        "message": "O raciocínio continua em segundo plano.",
                     },
                 )
                 await self.events.emit(
                     session_id,
                     "playback_command",
-                    {"command": "wait", "message": "O conselho reorganiza o pensamento"},
+                    {"command": "wait", "message": "O raciocínio continua em segundo plano."},
                 )
 
     async def _finalize(self, session_id: str) -> None:
@@ -1228,22 +1724,44 @@ class DialogueEngine:
             average_audio_seconds=average_audio,
             ewma_generation_seconds=ewma,
         )
+        repaired_failures = runtime.repaired_count if runtime else 0
+        consecutive_failures = runtime.consecutive_generation_failures if runtime else 0
+        fallback_pressure = (
+            repaired_failures >= DEGRADED_START_REPAIRED_THRESHOLD
+            or consecutive_failures >= DEGRADED_START_FAILURE_THRESHOLD
+        )
+        degraded_start_available = (
+            fallback_pressure
+            and len(ready) >= DEGRADED_START_MIN_READY_TURNS
+            and (
+                ready_seconds >= max(
+                    policy.minimum_seconds,
+                    min(target, max(ewma * 1.25, average_audio * DEGRADED_START_MIN_READY_TURNS)),
+                )
+                or len(turns) >= int(session["max_turns"])
+            )
+        )
         return {
             "ready_turns": len(ready),
             "ready_seconds": round(ready_seconds, 2),
             "generating_turns": int(runtime.generation_active) if runtime else 0,
             "awaiting_tts": runtime.tts_queue.qsize() if runtime else 0,
             "target_seconds": round(target, 2),
+            "low_water_seconds": round(max(policy.minimum_seconds * 0.45, target * 0.4), 2),
+            "high_water_seconds": round(target * 2.0, 2),
             "minimum_ready_turns": minimum_ready_turns,
             "configured_minimum_ready_turns": policy.minimum_ready_turns,
             "adaptive_start": minimum_ready_turns < policy.minimum_ready_turns,
+            "degraded_start_available": degraded_start_available,
+            "fallback_pressure": fallback_pressure,
+            "consecutive_generation_failures": consecutive_failures,
             "ewma_generation_seconds": round(ewma, 2),
             "p95_generation_seconds": round(p95, 2),
             "average_tts_seconds": round(statistics.fmean(runtime.tts_latencies), 2) if runtime and runtime.tts_latencies else 0,
             "average_audio_seconds": round(statistics.fmean(runtime.audio_durations), 2) if runtime and runtime.audio_durations else 0,
             "recovery_mode": bool(low_water and session["status"] in {"running", "paused"}),
             "next_agent": runtime.next_speaker if runtime else None,
-            "repaired_failures": runtime.repaired_count if runtime else 0,
+            "repaired_failures": repaired_failures,
             "last_summary_at": runtime.last_summary_at if runtime else None,
             "estimated_context_tokens": self._estimate_context_tokens(session, turns),
             "low_resource_mode": self.low_resource_mode,
@@ -1266,7 +1784,15 @@ class DialogueEngine:
             metrics or self._metrics(runtime.session_id, runtime),
         )
 
-    def _progress(self, runtime: SessionRuntime, participant: str | None, stage: str) -> dict[str, Any]:
+    def _progress(
+        self,
+        runtime: SessionRuntime,
+        participant: str | None,
+        stage: str,
+        *,
+        status_message: str | None = None,
+        current_character_id: str | None = None,
+    ) -> dict[str, Any]:
         metrics = self._metrics(runtime.session_id, runtime)
         return {
             "stage": stage,
@@ -1276,8 +1802,12 @@ class DialogueEngine:
             "minimum_ready_turns": metrics["minimum_ready_turns"],
             "configured_minimum_ready_turns": metrics["configured_minimum_ready_turns"],
             "adaptive_start": metrics["adaptive_start"],
+            "degraded_start_available": metrics["degraded_start_available"],
+            "fallback_pressure": metrics["fallback_pressure"],
             "average_generation_seconds": metrics["ewma_generation_seconds"],
             "current_participant": participant,
+            "current_character_id": current_character_id,
+            "status_message": status_message,
         }
 
     async def _runtime_error(self, runtime: SessionRuntime, exc: Exception) -> None:
