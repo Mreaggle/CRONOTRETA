@@ -35,8 +35,6 @@ let characterSearch = "";
 let startIssued = false;
 let renderQueued = false;
 let preparationUpdateQueued = false;
-let dialogueNearBottom = true;
-let dialogueScrollTop = 0;
 let interventionDraft = "";
 let focusSnapshot = null;
 
@@ -577,19 +575,8 @@ function renderLive() {
     while (interventionIndex < interventions.length) transcript.append(userIntervention(interventions[interventionIndex++]));
     if (state.recoveryNotice) transcript.append(raciocinioNotice(state.recoveryNotice, characterById(state.recoveryCharacterId), state.recoveryStartedAt));
   }
-  transcript.addEventListener("scroll", () => {
-    dialogueScrollTop = transcript.scrollTop;
-    dialogueNearBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 130;
-    backPresent.classList.toggle("visible", !dialogueNearBottom);
-  });
-  requestAnimationFrame(() => {
-    dialogueNearBottom = true;
-    transcript.scrollTop = transcript.scrollHeight;
-    backPresent.classList.remove("visible");
-  });
   const backPresent = button("Voltar ao presente", { className: "button back-present", onclick: () => {
-    dialogueNearBottom = true;
-    transcript.scrollTo({ top: transcript.scrollHeight, behavior: "smooth" });
+    scrollDialogueToBottom();
   } });
   const interventionInput = el("input", { id: "intervention-input", maxlength: "2000", placeholder: "Intervir no debate…", "aria-label": "Sua intervenção" });
   interventionInput.value = interventionDraft;
@@ -956,6 +943,17 @@ function render() {
   else if (state.screen === "archive") page = renderArchive();
   else page = renderHome();
   app.replaceChildren(page);
+  if (state.screen === "live") scrollDialogueToBottom();
+}
+
+function scrollDialogueToBottom() {
+  const transcript = document.getElementById("dialogue");
+  if (!transcript) return;
+  transcript.scrollTop = transcript.scrollHeight;
+  requestAnimationFrame(() => {
+    const current = document.getElementById("dialogue");
+    if (current) current.scrollTop = current.scrollHeight;
+  });
 }
 
 function openCharacterModal(character, duplicate = false) {
