@@ -381,11 +381,12 @@ textarea {
   min-height: 176px;
   display: grid;
   place-items: center;
-  margin-bottom: 24px;
+  margin-bottom: 18px;
   padding: 0;
   background: transparent;
   border: 0;
   box-shadow: none;
+  transform: translateY(18px);
 }
 
 .hero-mark span {
@@ -1767,7 +1768,7 @@ textarea {
   .nav-button { min-height: 36px; padding: 7px 8px; font-size: 11px; }
   #app { width: min(100% - 20px, 1320px); padding-top: 28px; }
   .hero h1 { font-size: 40px; }
-  .hero-mark { min-height: 122px; width: min(92vw, 420px); }
+  .hero-mark { min-height: 122px; width: min(92vw, 420px); margin-bottom: 14px; transform: translateY(12px); }
   .hero-mark span { min-height: 92px; }
   .composer-footer,
   .selection-bar {
