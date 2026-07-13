@@ -199,6 +199,8 @@ button, a, input, select, textarea { outline: none; }
 .speaking .turn-avatar { animation: speaking 1.3s ease-in-out infinite; }
 .turn-meta { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 10px; }
 .turn-meta strong { color: var(--character); font: 500 16px Georgia, serif; }
+.turn-replay { margin-left: auto; min-height: 26px; padding: 4px 8px; display: inline-flex; align-items: center; gap: 4px; color: var(--character); background: var(--character-soft); border: 1px solid var(--character-soft); border-radius: 999px; cursor: pointer; font-size: 10px; }
+.turn-replay .icon { width: 13px; height: 13px; }
 .turn-body p { margin: 9px 0 0; color: #e7e2da; font: 18px/1.55 Georgia, serif; }
 .voice-wave { height: 16px; display: inline-flex; align-items: center; gap: 2px; }
 .voice-wave i { width: 2px; height: 30%; background: var(--character); animation: wave .75s ease-in-out infinite alternate; }

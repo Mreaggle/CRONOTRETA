@@ -64,8 +64,29 @@ function speakerId(turn) {
   return String(valueOf(turn, "speaker_id", "character_id", "speaker") || "");
 }
 
+function turnId(turn) {
+  return String(valueOf(turn, "id", "turn_id") || "");
+}
+
 function characterById(id) {
   return store.get().characters.find((character) => charId(character) === String(id));
+}
+
+function audioUrlForTurn(turn, sessionId = getSessionId()) {
+  const id = turnId(turn);
+  return turn?.audio_url || (sessionId && id ? api.audioUrl(sessionId, id) : "");
+}
+
+function canReplayTurn(turn) {
+  return Boolean(turnId(turn) && (turn?.audio_url || ["ready", "playing", "played"].includes(String(turn?.status || ""))));
+}
+
+function replayableTurns(turns = store.get().transcript, sessionId = getSessionId()) {
+  return turns
+    .filter(canReplayTurn)
+    .map((turn) => ({ ...turn, audio_url: audioUrlForTurn(turn, sessionId) }))
+    .filter((turn) => turn.audio_url)
+    .sort((a, b) => Number(a.turn_number || 0) - Number(b.turn_number || 0));
 }
 
 function participantsFor(session = store.get().activeSession) {
@@ -571,7 +592,12 @@ function renderLive() {
       while (interventionIndex < interventions.length && Number(interventions[interventionIndex].applied_from_turn || 0) <= Number(turn.turn_number || 0)) {
         transcript.append(userIntervention(interventions[interventionIndex++]));
       }
-      transcript.append(dialogueTurn(turn, characterById(speakerId(turn)), current?.id === (turn.id || turn.turn_id)));
+      transcript.append(dialogueTurn(
+        turn,
+        characterById(speakerId(turn)),
+        current?.id === (turn.id || turn.turn_id),
+        canReplayTurn(turn) ? { onReplay: replaySingleTurn } : {},
+      ));
     });
     while (interventionIndex < interventions.length) transcript.append(userIntervention(interventions[interventionIndex++]));
     if (state.recoveryNotice) transcript.append(raciocinioNotice(state.recoveryNotice, characterById(state.recoveryCharacterId), state.recoveryStartedAt));
@@ -618,13 +644,19 @@ function renderLive() {
   });
   const completed = status === "completed";
   const readOnly = completed || ["interrupted", "created", "stopping", "error"].includes(status);
+  const replayCount = replayableTurns().length;
   const controls = readOnly
     ? el("div", { className: "live-controls" }, [
-        button("Voltar ao arquivo", { className: "button button-secondary", onclick: openArchive }),
+        el("div", { className: "playback-controls" }, [
+          button("Voltar ao arquivo", { className: "button button-secondary", onclick: openArchive }),
+          replayCount ? button("Reproduzir conversa", { className: "button-ghost", iconName: "play", onclick: replayCurrentTranscript }) : null,
+        ]),
         el("span", {
           className: "muted",
           text: completed
-            ? "Esta sessão foi concluída e preservada localmente."
+            ? replayCount
+              ? "Esta sessão foi concluída e pode ser ouvida novamente enquanto os WAVs locais existirem."
+              : "Esta sessão foi concluída e preservada localmente."
             : status === "stopping"
               ? "O conselho prepara a síntese final e o arquivo Markdown."
               : "Esta sessão está interrompida; continue para recriar sua margem de áudio.",
@@ -749,6 +781,7 @@ function renderArchive() {
     const participantNames = normalizeList(session.participants || session.characters, ["items"]).map((item) => item.name || characterById(item.character_id || item)?.name || item).filter(Boolean).join(" · ");
     const actions = [
       button("Abrir", { className: "button-ghost", onclick: () => openSavedSession(id) }),
+      button("Ouvir", { className: "button-ghost", iconName: "play", onclick: () => replaySavedSession(id) }),
       button("Markdown", { className: "button-ghost", iconName: "download", onclick: () => downloadMarkdown(id) }),
     ];
     if (resumableStates.has(status)) actions.push(button("Continuar", { className: "button button-secondary", iconName: "refresh", onclick: () => continueSession(id) }));
@@ -795,14 +828,89 @@ async function openSavedSession(id) {
       await restoreSession(id);
       return;
     }
-    const turns = turnsFrom(detail);
-    player.stop();
-    socket.disconnect();
-    store.set({ activeSession: detail, transcript: turns.filter((turn) => (turn.speech || turn.text) && turn.status !== "discarded"), finishedTurnIds: new Set(turns.filter((turn) => ["finished", "played", "completed"].includes(turn.status)).map((turn) => turn.id || turn.turn_id)), screen: "live", recoveryNotice: "", interventionNotice: "" });
-    history.pushState({ screen: "live" }, "", `#sessao-${id}`);
+    openSavedSessionFromDetail(detail, id);
   } catch (error) {
     toast(readableError(error), "error");
   }
+}
+
+async function replaySavedSession(id) {
+  try {
+    const detail = sessionObject(await api.session(id));
+    if (activeStates.has(getSessionState(detail))) {
+      toast("Sessão ainda ativa. Abra ou continue a sessão para ouvir sem conflito com o motor.", "info");
+      return;
+    }
+    openSavedSessionFromDetail(detail, id);
+    await replayCurrentTranscript();
+  } catch (error) {
+    toast(readableError(error), "error");
+  }
+}
+
+function openSavedSessionFromDetail(detail, id = getSessionId(detail)) {
+  const turns = turnsFrom(detail);
+  player.stop();
+  socket.disconnect();
+  store.set({
+    activeSession: detail,
+    transcript: turns.filter((turn) => (turn.speech || turn.text) && turn.status !== "discarded"),
+    finishedTurnIds: new Set(turns.filter((turn) => ["finished", "played", "completed"].includes(turn.status)).map((turn) => turn.id || turn.turn_id)),
+    queuedTurnIds: new Set(),
+    paused: false,
+    screen: "live",
+    recoveryNotice: "",
+    interventionNotice: "",
+  });
+  history.pushState({ screen: "live" }, "", `#sessao-${id}`);
+}
+
+async function replayCurrentTranscript() {
+  const id = getSessionId();
+  const turns = replayableTurns(store.get().transcript, id);
+  if (!turns.length) {
+    toast("Nenhum áudio local disponível para esta sessão.", "info");
+    return;
+  }
+  const unlocked = await player.unlock();
+  if (!unlocked) {
+    store.set({ recoveryNotice: "O navegador bloqueou o áudio. Use Continuar para autorizar a reprodução.", paused: true });
+    return;
+  }
+  player.stop();
+  player.configure({
+    volume: Number(store.get().activeSession?.settings?.volume ?? store.get().config.volume),
+    rate: Number(store.get().activeSession?.settings?.playback_rate ?? store.get().config.playback_rate),
+    autoPlay: true,
+  });
+  const ids = new Set();
+  turns.forEach((turn) => {
+    if (player.enqueue(turn, turn.audio_url)) ids.add(turnId(turn));
+  });
+  store.set({ queuedTurnIds: ids, paused: false, recoveryNotice: "" }, { silent: true });
+  toast(`Reproduzindo ${turns.length} falas do arquivo.`, "success");
+}
+
+async function replaySingleTurn(turn) {
+  const id = getSessionId();
+  const audioUrl = audioUrlForTurn(turn, id);
+  if (!audioUrl || !canReplayTurn(turn)) {
+    toast("Esta fala não tem áudio local disponível.", "info");
+    return;
+  }
+  const unlocked = await player.unlock();
+  if (!unlocked) {
+    store.set({ recoveryNotice: "O navegador bloqueou o áudio. Use Continuar para autorizar a reprodução.", paused: true });
+    return;
+  }
+  player.stop();
+  player.configure({
+    volume: Number(store.get().activeSession?.settings?.volume ?? store.get().config.volume),
+    rate: Number(store.get().activeSession?.settings?.playback_rate ?? store.get().config.playback_rate),
+    autoPlay: true,
+  });
+  player.enqueue({ ...turn, audio_url: audioUrl }, audioUrl);
+  store.set({ queuedTurnIds: new Set([turnId(turn)]), paused: false, recoveryNotice: "" }, { silent: true });
 }
 
 async function restoreSession(id) {

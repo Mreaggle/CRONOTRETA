@@ -138,10 +138,11 @@ export function characterCard(character, selected, handlers = {}) {
   return card;
 }
 
-export function dialogueTurn(turn, character, active = false) {
+export function dialogueTurn(turn, character, active = false, options = {}) {
   const color = /^#[0-9a-f]{6}$/i.test(character?.color || "") ? character.color : "#b68a52";
   const thinkingMs = Math.max(0, Number(turn.generation_ms || 0) + Number(turn.tts_ms || 0));
   const thoughtLabel = thinkingMs ? `Pensou por ${formatThoughtTime(thinkingMs)}` : "";
+  const canReplay = typeof options.onReplay === "function";
   const item = el("article", {
     className: `dialogue-turn${active ? " speaking" : ""}`,
     dataset: { turnId: turn.id || turn.turn_id || "", turnNumber: turn.turn_number || "" },
@@ -155,6 +156,12 @@ export function dialogueTurn(turn, character, active = false) {
         el("span", { text: `Fala ${String(turn.turn_number || "—").padStart(3, "0")}` }),
         thoughtLabel ? el("span", { text: thoughtLabel }) : null,
         active ? el("span", { className: "voice-wave", "aria-label": "Falando agora" }, [el("i"), el("i"), el("i"), el("i")]) : null,
+        canReplay ? button("Ouvir", {
+          className: "turn-replay",
+          iconName: "play",
+          "aria-label": `Ouvir fala ${String(turn.turn_number || "—").padStart(3, "0")}`,
+          onclick: () => options.onReplay(turn),
+        }) : null,
       ]),
       el("p", { text: turn.speech || turn.text || "" }),
     ]),

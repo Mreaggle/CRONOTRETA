@@ -1739,7 +1739,7 @@ class DialogueEngine:
             or consecutive_failures >= DEGRADED_START_FAILURE_THRESHOLD
         )
         strong_turn_margin = len(ready) >= max(
-            policy.minimum_ready_turns * 2,
+            policy.minimum_ready_turns + DEGRADED_START_MIN_READY_TURNS,
             DEGRADED_START_MIN_READY_TURNS,
         )
         degraded_start_available = (
