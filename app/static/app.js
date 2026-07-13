@@ -1100,26 +1100,30 @@ socket.addEventListener("preparation_progress", (event) => {
   const sameReasoning =
     current.recoveryNotice === statusMessage &&
     String(current.recoveryCharacterId || "") === String(currentCharacterId || "");
+  const liveWithoutVisibleChange = current.screen === "live" && (!statusMessage || sameReasoning);
   store.set({
     preparation: { ...current.preparation, ...payload },
     metrics: { ...current.metrics, ...(payload.metrics || {}) },
     recoveryNotice: current.screen === "live" && statusMessage ? statusMessage : current.recoveryNotice,
     recoveryCharacterId: current.screen === "live" && statusMessage ? currentCharacterId : current.recoveryCharacterId,
     recoveryStartedAt: current.screen === "live" && statusMessage ? (sameReasoning && current.recoveryStartedAt ? current.recoveryStartedAt : Date.now()) : current.recoveryStartedAt,
-  });
+  }, { silent: liveWithoutVisibleChange });
+  if (liveWithoutVisibleChange) updateTechnicalPanel();
 });
 socket.addEventListener("buffer_metrics", (event) => {
   const metrics = event.detail.metrics || event.detail;
   const recovery = Boolean(valueOf(metrics, "recovery_mode", "is_recovering"));
-  const previousNotice = store.get().recoveryNotice;
+  const current = store.get();
+  const previousNotice = current.recoveryNotice;
   const recoveryNotice = recovery ? "O raciocínio continua em segundo plano." : previousNotice === "O raciocínio continua em segundo plano." ? "" : previousNotice;
-  const preparing = store.get().screen === "preparing";
+  const preparing = current.screen === "preparing";
+  const liveWithoutVisibleChange = current.screen === "live" && recoveryNotice === previousNotice;
   store.set({
-    metrics: { ...store.get().metrics, ...metrics },
-    preparation: preparing ? { ...store.get().preparation, ...metrics } : store.get().preparation,
+    metrics: { ...current.metrics, ...metrics },
+    preparation: preparing ? { ...current.preparation, ...metrics } : current.preparation,
     recoveryNotice,
-    recoveryStartedAt: recoveryNotice && !store.get().recoveryStartedAt ? Date.now() : store.get().recoveryStartedAt,
-  }, { silent: store.get().screen === "live" && !recoveryNotice });
+    recoveryStartedAt: recoveryNotice && !current.recoveryStartedAt ? Date.now() : current.recoveryStartedAt,
+  }, { silent: liveWithoutVisibleChange });
   updateTechnicalPanel();
 });
 socket.addEventListener("turn_ready", (event) => {
@@ -1136,6 +1140,7 @@ socket.addEventListener("turn_updated", (event) => {
 });
 socket.addEventListener("session_state", async (event) => {
   const payload = event.detail;
+  const before = store.get();
   const incoming = sessionObject(payload.session || payload);
   const status = valueOf(incoming, "status", "state") || payload.status || payload.state;
   const turns = turnsFrom(payload);
@@ -1148,11 +1153,19 @@ socket.addEventListener("session_state", async (event) => {
     store.set({ transcript: visible, finishedTurnIds: finishedIds }, { silent: true });
     turns.filter((turn) => ["ready", "generated", "playing"].includes(turn.status)).forEach((turn) => queueTurn(turn));
   }
+  const current = store.get();
+  const nextSession = { ...current.activeSession, ...incoming, ...(status ? { status } : {}) };
+  const nextMetrics = { ...current.metrics, ...(incoming.buffer || payload.buffer || {}) };
+  const liveWithoutVisibleChange =
+    before.screen === "live" &&
+    getSessionState(current.activeSession) === (status || getSessionState(current.activeSession)) &&
+    !turns.length;
   store.set({
-    activeSession: { ...store.get().activeSession, ...incoming, ...(status ? { status } : {}) },
-    metrics: { ...store.get().metrics, ...(incoming.buffer || payload.buffer || {}) },
+    activeSession: nextSession,
+    metrics: nextMetrics,
     paused: status === "paused",
-  });
+  }, { silent: liveWithoutVisibleChange });
+  if (liveWithoutVisibleChange) updateTechnicalPanel();
   if ((status === "ready" || status === "running") && store.get().screen === "preparing") {
     if (!startIssued && status === "ready") {
       startIssued = true;
