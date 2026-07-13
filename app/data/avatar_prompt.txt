@@ -1,0 +1,92 @@
+Create a retro DOS-era pixel art portrait of [CHARACTER].
+
+STYLE
+- Early 1990s VGA adventure game character portrait.
+- Inspired by the compact NPC portraits and interface artwork of classic DOS mystery, investigation and graphic adventure games.
+- Clean, deliberately low-resolution pixel art.
+- Hand-placed pixel appearance.
+- No modern digital painting.
+- No photorealism.
+- No smooth vector art.
+- No contemporary concept-art rendering.
+- No generic AI-generated illustration appearance.
+
+COMPOSITION
+- Perfect square avatar, 1:1.
+- Transparent background.
+- Bust portrait only: head, neck and shoulders.
+- Character centered.
+- Frontal portrait with a very slight three-quarter rotation, no more than 10 degrees.
+- Looking toward the viewer.
+- Neutral pose.
+- Serious, wise and timeless expression.
+- Character occupies approximately 75–80 percent of the canvas.
+- Entire head, hair, beard, headwear and shoulders must remain inside the canvas.
+- Consistent scale and framing across every character.
+
+RENDERING
+- Designed as if originally drawn at approximately 64×64 pixels and then enlarged with nearest-neighbor scaling.
+- Crisp hard pixel edges.
+- No anti-aliasing.
+- No blur.
+- No subpixel details.
+- No soft gradients.
+- No painterly brush strokes.
+- No smooth airbrushing.
+- Limited VGA-inspired palette of approximately 32–64 colors.
+- Large readable color clusters.
+- Simplified facial details.
+- Strong silhouette.
+- Clearly readable when displayed at 64×64 pixels.
+- Moderate contrast suitable for a black DOS-style interface.
+
+LIGHTING
+- Simple frontal lighting.
+- Slight highlight from the upper-left.
+- Simple shadow on the lower-right.
+- No cinematic rim light.
+- No bloom.
+- No glow.
+- No volumetric effects.
+- No dramatic environmental lighting.
+
+CHARACTER DESIGN
+- The subject must be immediately recognizable as [CHARACTER].
+- Use only the most iconic facial features, hairstyle, beard, clothing, headwear or symbolic accessory associated with the character.
+- Favor visual clarity over historical micro-detail.
+- Avoid excessive accessories.
+- Avoid elaborate backgrounds.
+- Avoid unnecessary realism.
+- Clothing should communicate the archetype clearly.
+- Use a timeless DOS fantasy-adventure interpretation.
+
+CONSISTENCY
+- The portrait must look as if it belongs to exactly the same video game as all other portraits in this collection.
+- Maintain identical canvas size, framing, camera height, pose, pixel density, lighting direction, shading method and overall level of detail.
+- Only the character’s physical traits, clothing and essential symbolic attributes should change.
+- Do not change the overall art direction between characters.
+
+BACKGROUND
+- Fully transparent alpha background.
+- No solid background color.
+- No checkerboard transparency pattern.
+- No scenery.
+- No environment.
+- No frame.
+- No border.
+- No circular crop.
+- No drop shadow outside the character.
+- No decorative elements floating around the character.
+
+OUTPUT
+- One isolated character portrait.
+- Square PNG.
+- True alpha transparency.
+- No text.
+- No captions.
+- No character name.
+- No logo.
+- No watermark.
+- No interface elements.
+- No speech bubble.
+- No decorative frame.

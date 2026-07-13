@@ -190,6 +190,58 @@ As opções podem ser definidas por variáveis de ambiente:
 | `LOG_LEVEL` | `INFO` | Nível dos logs (`DEBUG`, `INFO`, `WARNING` ou `ERROR`). |
 | `DETAILED_LOGS` | `false` | Habilita diagnóstico adicional; desligado por privacidade. |
 
+### Avatares por IA com OpenAI
+
+CRONOTRETA pode gerar retratos PNG em pixel art para personagens usando a API de imagens da
+OpenAI. Esse recurso é opcional, executa somente no backend ou no script local e possui
+cobrança separada da assinatura do ChatGPT. Cada regeneração pode gerar novo custo.
+
+Crie um arquivo `.env` na raiz do projeto, ou defina as variáveis no ambiente:
+
+```env
+OPENAI_API_KEY=sua_chave
+OPENAI_IMAGE_MODEL=gpt-image-1-mini
+AVATAR_IMAGE_QUALITY=low
+AVATAR_IMAGE_SIZE=1024x1024
+AVATAR_MAX_BATCH=5
+AVATAR_OUTPUT_FORMAT=png
+AVATAR_BACKGROUND=transparent
+AVATAR_PIXEL_BASE_SIZE=64
+```
+
+O repositório inclui apenas `.env.example`. O `.gitignore` impede commit de `.env`,
+`runtime/` e PNGs gerados em `app/static/assets/avatars/`.
+
+Uso recomendado:
+
+```bash
+python scripts/generate_avatars.py --missing --dry-run
+python scripts/generate_avatars.py --missing --max-images 5
+python scripts/generate_avatars.py --character jesus-cristo
+python scripts/generate_avatars.py --character socrates --force
+python scripts/generate_avatars.py --missing --zip
+```
+
+No PowerShell:
+
+```powershell
+[Environment]::SetEnvironmentVariable("OPENAI_API_KEY", "SUA_CHAVE_AQUI", "User")
+```
+
+Feche e abra novamente o terminal após definir a variável de usuário.
+
+Detalhes de segurança e custo:
+
+- a chave nunca é enviada ao navegador;
+- o endpoint `/api/avatars/generate` recebe apenas `character_id` e `force`, nunca prompt
+  arbitrário;
+- o prompt é montado no backend a partir de `name`, `short_description`,
+  `visual_description`, `visual_tags` e `avatar_negative_notes`;
+- `--dry-run` não chama a API e não gera custo;
+- arquivos existentes são ignorados, exceto com `--force`;
+- o pós-processamento cria localmente as versões 64, 128 e 256 com nearest-neighbor;
+- configure orçamento, alertas e limites no projeto da API antes de rodar lotes.
+
 O painel técnico recolhível mostra modelo, contexto, estado, saúde do buffer, latências,
 próximo agente, estimativa de contexto e conexão WebSocket. Alterações feitas na tela de
 configurações são persistidas somente no diretório de execução local.

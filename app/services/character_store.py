@@ -27,8 +27,8 @@ class CharacterStore:
         with self._lock:
             defaults = self._read_array(self.default_path)
             customs = self._read_array(self.custom_path, missing_ok=True)
-        return [dict(item, custom=False) for item in defaults] + [
-            dict(item, custom=True) for item in customs
+        return [self._with_avatar(dict(item, custom=False)) for item in defaults] + [
+            self._with_avatar(dict(item, custom=True)) for item in customs
         ]
 
     def get(self, character_id: str) -> dict[str, Any] | None:
@@ -117,6 +117,7 @@ class CharacterStore:
             raise CharacterStoreError("O peso de participação é inválido.") from exc
         avatar_url = str(
             payload.get("avatar_url")
+            or payload.get("avatar_path")
             or payload.get("image_url")
             or payload.get("portrait_url")
             or payload.get("avatar")
@@ -147,8 +148,21 @@ class CharacterStore:
             "participation_weight": min(3.0, max(0.25, participation_weight)),
             "color": color.upper(),
             "avatar_url": avatar_url or None,
+            "avatar_path": avatar_url or None,
+            "visual_description": str(payload.get("visual_description") or "").strip()[:500],
+            "visual_tags": self._string_list(payload.get("visual_tags"), 16),
+            "avatar_negative_notes": self._string_list(payload.get("avatar_negative_notes"), 16),
             "tts": tts,
         }
+
+    @staticmethod
+    def _with_avatar(character: dict[str, Any]) -> dict[str, Any]:
+        avatar = character.get("avatar_path") or character.get("avatar_url")
+        if not avatar:
+            avatar = f"/static/assets/avatars/128/{character.get('id')}.png"
+        character["avatar_path"] = avatar
+        character.setdefault("avatar_url", avatar)
+        return character
 
     @staticmethod
     def _range(value: Any, low: int, high: int, label: str) -> int:

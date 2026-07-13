@@ -87,6 +87,8 @@ export const api = {
     request("/api/characters/custom", { method: "POST", body: body(payload) }),
   updateCustomCharacter: (id, payload) =>
     request(`/api/characters/custom/${encodeURIComponent(id)}`, { method: "PUT", body: body(payload) }),
+  generateAvatar: (character_id, force = false) =>
+    request("/api/avatars/generate", { method: "POST", body: body({ character_id, force }) }),
   deleteCustomCharacter: (id) =>
     request(`/api/characters/custom/${encodeURIComponent(id)}`, { method: "DELETE" }),
 

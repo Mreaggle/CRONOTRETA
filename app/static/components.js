@@ -68,7 +68,7 @@ export function statusPill(label, state = "unknown") {
 
 export function characterAvatar(character, className = "turn-avatar") {
   const symbol = character?.symbol || "◇";
-  const url = character?.avatar_url || character?.image_url || character?.portrait_url || character?.avatar || "";
+  const url = character?.avatar_path || character?.avatar_url || character?.image_url || character?.portrait_url || character?.avatar || "";
   const avatar = el("div", { className, "aria-hidden": "true" });
   if (!url) {
     avatar.textContent = symbol;

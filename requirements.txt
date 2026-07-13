@@ -3,6 +3,9 @@ anyio>=4.9,<4.10
 httpx>=0.27,<1.0
 pydantic>=2.9,<3.0
 uvicorn[standard]>=0.30,<0.36
+openai>=1.99,<2.0
+python-dotenv>=1.0,<2.0
+Pillow>=10.4,<12.0
 
 # Ferramentas de desenvolvimento e verificacao
 pytest>=8.3,<9.0

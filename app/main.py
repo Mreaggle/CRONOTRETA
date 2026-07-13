@@ -12,6 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 
 from app.api.characters import router as characters_router
+from app.api.avatars import router as avatars_router
 from app.api.health import router as health_router
 from app.api.sessions import router as sessions_router
 from app.api.websocket import router as websocket_router
@@ -173,6 +174,7 @@ def create_app(
         )
 
     app.include_router(health_router)
+    app.include_router(avatars_router)
     app.include_router(characters_router)
     app.include_router(sessions_router)
     app.include_router(websocket_router)
@@ -194,6 +196,15 @@ def create_app(
         if media_type is None:
             return Response(status_code=404)
         return Response((static_dir / asset_name).read_bytes(), media_type=media_type)
+
+    @app.get("/static/assets/{asset_path:path}", include_in_schema=False)
+    async def static_asset_nested(asset_path: str) -> Response:
+        root = (static_dir / "assets").resolve()
+        path = (root / asset_path).resolve()
+        if not path.is_relative_to(root) or not path.is_file():
+            return Response(status_code=404)
+        media_type = "image/png" if path.suffix.casefold() == ".png" else "application/octet-stream"
+        return Response(path.read_bytes(), media_type=media_type)
 
     @app.get("/", include_in_schema=False)
     async def index() -> Response:

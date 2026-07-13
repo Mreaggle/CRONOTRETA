@@ -12,6 +12,7 @@ htmlcov/
 venv/
 .env
 .env.*
+!.env.example
 .idea/
 .vscode/
 .agents/
@@ -30,6 +31,12 @@ runtime/logs/*
 !runtime/sessions/.gitkeep
 !runtime/audio/.gitkeep
 !runtime/logs/.gitkeep
+
+# Avatares gerados por API paga: preservar localmente, não versionar lotes
+app/static/assets/avatars/source/*.png
+app/static/assets/avatars/256/*.png
+app/static/assets/avatars/128/*.png
+app/static/assets/avatars/64/*.png
 
 # Artefatos de SO e empacotamento
 .DS_Store

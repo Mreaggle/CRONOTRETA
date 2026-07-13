@@ -124,7 +124,7 @@ button, a, input, select, textarea { outline: none; }
 .card-select input { width: 20px; height: 20px; accent-color: var(--character); }
 .character-heading { display: flex; align-items: center; gap: 12px; padding-right: 24px; }
 .character-symbol { display: grid; place-items: center; width: 48px; aspect-ratio: 1; border: 1px solid var(--character); color: var(--character); background: var(--character-soft); border-radius: 50%; font-size: 24px; }
-.character-symbol img, .turn-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
+.character-symbol img, .turn-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
 .character-heading h3 { margin: 0; font: 500 20px Georgia, serif; }
 .character-heading .eyebrow { margin: 6px 0 0; color: var(--character); font-size: 9px; }
 .character-description { color: #d0cbc2; line-height: 1.5; font-size: 13px; }

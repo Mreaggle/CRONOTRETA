@@ -1103,6 +1103,10 @@ function openCharacterModal(character, duplicate = false) {
   category.value = character?.categories?.[0] || character?.category || "Filosofia";
   const description = el("textarea", { maxlength: "400", required: "true" }); description.value = character?.short_description || character?.description || "";
   const prompt = el("textarea", { maxlength: "2000", required: "true" }); prompt.value = character?.agent_prompt || character?.prompt || "";
+  const avatarPath = el("input", { maxlength: "300", value: character?.avatar_path || character?.avatar_url || "" }); avatarPath.value = character?.avatar_path || character?.avatar_url || "";
+  const visualDescription = el("textarea", { maxlength: "500" }); visualDescription.value = character?.visual_description || "";
+  const visualTags = el("input", { maxlength: "400", value: (character?.visual_tags || []).join(", ") }); visualTags.value = (character?.visual_tags || []).join(", ");
+  const negativeNotes = el("input", { maxlength: "400", value: (character?.avatar_negative_notes || []).join(", ") }); negativeNotes.value = (character?.avatar_negative_notes || []).join(", ");
   const color = el("input", { type: "color", value: safeColor(character?.color) }); color.value = safeColor(character?.color);
   const colorText = el("input", { pattern: "#[0-9A-Fa-f]{6}", value: safeColor(character?.color) }); colorText.value = safeColor(character?.color);
   color.addEventListener("input", () => (colorText.value = color.value)); colorText.addEventListener("input", () => { if (/^#[0-9a-f]{6}$/i.test(colorText.value)) color.value = colorText.value; });
@@ -1117,6 +1121,11 @@ function openCharacterModal(character, duplicate = false) {
     name: name.value.trim(), symbol: symbol.value.trim(), categories: [category.value], tradition: category.value,
     short_description: description.value.trim(), argumentative_style: character?.argumentative_style || "Perspectiva personalizada",
     agent_prompt: prompt.value.trim(), preferred_concepts: character?.preferred_concepts || [], avoid: character?.avoid || [], participation_weight: 1,
+    avatar_path: avatarPath.value.trim(),
+    avatar_url: avatarPath.value.trim(),
+    visual_description: visualDescription.value.trim(),
+    visual_tags: visualTags.value.split(",").map((item) => item.trim()).filter(Boolean),
+    avatar_negative_notes: negativeNotes.value.split(",").map((item) => item.trim()).filter(Boolean),
     color: colorText.value.toUpperCase(), tts: { voice: voice.value.trim(), speed: Number(speed.value), pitch: Number(pitch.value), amplitude: Number(amplitude.value), gap: Number(gap.value) },
   });
   const validate = (data) => {
@@ -1149,8 +1158,26 @@ function openCharacterModal(character, duplicate = false) {
   };
   const closeButton = el("button", { type: "button", className: "modal-close", "aria-label": "Fechar", onclick: close }, [icon("close")]);
   const testButton = button("Testar voz", { className: "button button-secondary" }); testButton.addEventListener("click", () => test(testButton));
+  const generateAvatarButton = button("Gerar avatar com IA", { className: "button button-secondary" });
+  generateAvatarButton.addEventListener("click", async () => {
+    if (!character?.id) return formError.textContent = "Salve o personagem antes de gerar avatar.";
+    if (!confirm("Gerar avatar com IA usa a API paga configurada no backend. Continuar?")) return;
+    generateAvatarButton.disabled = true;
+    try {
+      const result = await api.generateAvatar(charId(character), false);
+      const generated = result?.avatar_path || result?.character?.avatar_path;
+      if (generated) avatarPath.value = generated;
+      await refreshCharacters();
+      toast("Avatar gerado e salvo localmente.", "success");
+    } catch (error) {
+      formError.textContent = readableError(error);
+    } finally {
+      generateAvatarButton.disabled = false;
+    }
+  });
   const saveButton = button(editing ? "Salvar alterações" : "Criar personagem"); saveButton.addEventListener("click", () => save(saveButton));
   const actions = [testButton];
+  if (editing) actions.push(generateAvatarButton);
   if (editing) actions.push(button("Excluir", { className: "button button-danger", onclick: async () => {
     if (!confirm(`Excluir o personagem personalizado “${character.name}”?`)) return;
     try { await api.deleteCustomCharacter(charId(character)); store.setSelected(store.get().selectedIds.filter((id) => id !== charId(character)), { silent: true }); await refreshCharacters(); close(); toast("Personagem excluído.", "success"); } catch (error) { formError.textContent = readableError(error); }
@@ -1159,6 +1186,9 @@ function openCharacterModal(character, duplicate = false) {
   dialog.append(
     el("div", { className: "modal-header" }, [el("div", {}, [el("p", { className: "eyebrow", text: editing ? "Edição local" : duplicate ? "Duplicar interpretação" : "Nova interpretação" }), el("h2", { id: "character-modal-title", text: editing ? `Editar ${character.name}` : "Criar personagem" })]), closeButton]),
     el("div", { className: "form-grid" }, [field("Nome", name), field("Símbolo", symbol, "Um caractere Unicode ou símbolo curto."), field("Categoria", category), field("Cor", el("div", { className: "color-input-row" }, [color, colorText])), field("Descrição", description), field("Prompt do agente", prompt, "Defina como a voz raciocina; não escreva uma fala pronta.")]),
+    el("h3", { text: "Avatar" }),
+    el("p", { className: "muted", text: "A geração por IA é opcional, paga e só usa a chave configurada no backend. Você também pode informar manualmente um caminho local iniciado por /static/." }),
+    el("div", { className: "form-grid" }, [field("Caminho/URL do avatar", avatarPath, "Ex.: /static/assets/avatars/128/personagem.png"), field("Descrição visual", visualDescription, "Traços físicos e roupa, sem prompt de diálogo."), field("Tags visuais", visualTags, "Separadas por vírgula."), field("Evitar no avatar", negativeNotes, "Separados por vírgula.")]),
     el("h3", { text: "Perfil eSpeak NG" }),
     el("div", { className: "form-grid" }, [field("Voz / variante", voice), field("Velocidade", speed), field("Tom", pitch), field("Amplitude", amplitude), field("Pausa", gap)]),
     formError,

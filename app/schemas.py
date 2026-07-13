@@ -61,6 +61,10 @@ class Character(StrictSchema):
     participation_weight: float = Field(default=1.0, ge=0.1, le=5.0)
     color: str
     avatar_url: str | None = Field(default=None, max_length=300)
+    avatar_path: str | None = Field(default=None, max_length=300)
+    visual_description: str | None = Field(default=None, max_length=500)
+    visual_tags: list[str] = Field(default_factory=list, max_length=16)
+    avatar_negative_notes: list[str] = Field(default_factory=list, max_length=16)
     tts: TTSProfile
     custom: bool = False
 
