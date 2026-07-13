@@ -66,6 +66,28 @@ export function statusPill(label, state = "unknown") {
   ]);
 }
 
+export function characterAvatar(character, className = "turn-avatar") {
+  const symbol = character?.symbol || "◇";
+  const url = character?.avatar_url || character?.image_url || character?.portrait_url || character?.avatar || "";
+  const avatar = el("div", { className, "aria-hidden": "true" });
+  if (!url) {
+    avatar.textContent = symbol;
+    return avatar;
+  }
+  const image = el("img", {
+    src: url,
+    alt: "",
+    loading: "lazy",
+    decoding: "async",
+    onerror: () => {
+      avatar.classList.add("avatar-fallback");
+      avatar.replaceChildren(document.createTextNode(symbol));
+    },
+  });
+  avatar.append(image);
+  return avatar;
+}
+
 export function characterCard(character, selected, handlers = {}) {
   const color = /^#[0-9a-f]{6}$/i.test(character.color || "") ? character.color : "#b68a52";
   const card = el("article", {
@@ -79,7 +101,7 @@ export function characterCard(character, selected, handlers = {}) {
     "aria-label": `${selected ? "Remover" : "Selecionar"} ${character.name}`,
     onchange: () => handlers.onToggle?.(character),
   });
-  const symbol = el("span", { className: "character-symbol", text: character.symbol || "◇", "aria-hidden": "true" });
+  const symbol = characterAvatar(character, "character-symbol");
   const title = el("h3", { text: character.name });
   const custom = Boolean(character.custom || character.is_custom);
   const actions = el("div", { className: "card-actions" }, [
@@ -126,7 +148,7 @@ export function dialogueTurn(turn, character, active = false) {
     style: `--character:${color};--character-soft:${color}25`,
   });
   item.append(
-    el("div", { className: "turn-avatar", text: character?.symbol || "◇", "aria-hidden": "true" }),
+    characterAvatar(character),
     el("div", { className: "turn-body" }, [
       el("div", { className: "turn-meta" }, [
         el("strong", { text: character?.name || turn.speaker_name || turn.speaker_id || "Conselheiro" }),

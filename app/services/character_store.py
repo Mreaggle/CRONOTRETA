@@ -115,6 +115,15 @@ class CharacterStore:
             participation_weight = float(payload.get("participation_weight", 1))
         except (TypeError, ValueError) as exc:
             raise CharacterStoreError("O peso de participação é inválido.") from exc
+        avatar_url = str(
+            payload.get("avatar_url")
+            or payload.get("image_url")
+            or payload.get("portrait_url")
+            or payload.get("avatar")
+            or ""
+        ).strip()
+        if avatar_url and not re.fullmatch(r"(?:https?://|/)[^\x00-\x1f\x7f]{1,299}", avatar_url):
+            raise CharacterStoreError("A imagem deve usar uma URL http(s) ou um caminho local iniciado por '/'.")
         return {
             "name": name,
             "symbol": symbol,
@@ -137,6 +146,7 @@ class CharacterStore:
             "avoid": self._string_list(payload.get("avoid"), 12),
             "participation_weight": min(3.0, max(0.25, participation_weight)),
             "color": color.upper(),
+            "avatar_url": avatar_url or None,
             "tts": tts,
         }
 

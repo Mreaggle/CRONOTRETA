@@ -20,7 +20,7 @@ from app.services.buffer_manager import adaptive_minimum_ready_turns
 from app.services.character_store import CharacterStore
 from app.services.events import SessionEventBroker
 from app.services.markdown_exporter import MarkdownExporter
-from app.services.prompt_builder import PromptBuilder, topic_terms
+from app.services.prompt_builder import PromptBuilder, topic_focus, topic_terms
 from app.services.rhetorical_policy import RhetoricalDecision, RhetoricalPolicy
 from app.services.speaker_scheduler import SpeakerScheduler
 from app.services.summarizer import FINAL_SCHEMA, SUMMARY_SCHEMA, fallback_final
@@ -639,14 +639,15 @@ class DialogueEngine:
             pelas barreiras finais de duplicidade e polaridade antes de virar
             turno real.
             """
-            terms = topic_terms(str(session["topic"]))
+            topic = str(session["topic"])
+            terms = topic_terms(topic)
             if not terms:
                 terms = [
                     word
-                    for word in str(session["topic"]).replace("?", " ").split()
+                    for word in topic.replace("?", " ").split()
                     if len(word) > 3
                 ][:4]
-            focus = " e ".join(terms[:2]) if len(terms) >= 2 else (terms[0] if terms else "o tema")
+            focus = topic_focus(topic)
             secondary = terms[2] if len(terms) >= 3 else (terms[-1] if terms else "essa ideia")
             marker_values = [
                 str(marker).strip()
@@ -661,10 +662,17 @@ class DialogueEngine:
             ]
             concept = concepts[0] if concepts else secondary
             persona_images = {
-                "satanas": ("máscara", "quem paga o preço"),
-                "jesus-cristo": ("ferida", "quem fica à margem"),
-                "buda": ("mente inquieta", "onde o sofrimento nasce"),
-                "exu": ("encruzilhada", "qual porteira se abre"),
+                "satanas": ("acusação", "quem lucra com a virtude encenada"),
+                "jesus-cristo": ("próximo ferido", "quem é tratado como descartável"),
+                "buda": ("apego", "onde a mente fabrica sofrimento"),
+                "exu": ("encruzilhada", "qual caminho cobra seu preço"),
+                "platao": ("caverna", "qual aparência governa a cidade"),
+                "socrates": ("definição", "que premissa ainda não foi examinada"),
+                "maome": ("comunidade", "que justiça protege o fraco"),
+                "atena": ("estratégia", "qual risco a prudência antecipa"),
+                "friedrich-nietzsche": ("genealogia", "que ressentimento se disfarça de valor"),
+                "albert-einstein": ("observador", "que relação permanece invariável"),
+                "alan-turing": ("teste", "qual critério muda o resultado"),
             }
             image, test = persona_images.get(
                 speaker_id,
@@ -682,50 +690,50 @@ class DialogueEngine:
             if is_opening_turn:
                 templates = {
                     "pergunta": [
-                        f"Se {focus} passa pela imagem da {image}, que consequência concreta precisa ser examinada antes de aceitar a tese do usuário?",
-                        f"Em {focus}, que prova prática mostra {test} antes de chamar a ideia de verdadeira?",
+                        f"Em {focus}, que evidência concreta mostra {test} antes de aceitar a tese?",
+                        f"Que definição de {focus} separa aparência, interesse e consequência verificável?",
                     ],
                     "provocacao": [
-                        f"{focus.capitalize()} não deve virar ornamento verbal: a {image} precisa mostrar que custo impõe à vida concreta.",
+                        f"{focus.capitalize()} não deve virar slogan: a {image} precisa revelar quem ganha, quem perde e qual custo fica oculto.",
                     ],
                     "discordancia": [
-                        f"Contesto a resposta fácil sobre {focus}; sem {concept}, a {image} vira só uma máscara para não pensar.",
+                        f"Contesto a resposta fácil sobre {focus}; sem {concept}, a {image} vira máscara para evitar a pergunta central.",
                     ],
                     "concordancia": [
-                        f"{focus.capitalize()} merece acolhida parcial, desde que {marker} mostre sua consequência concreta e não apenas uma bela intenção.",
+                        f"{focus.capitalize()} merece acolhida parcial, desde que {marker} mostre efeito concreto e não apenas intenção bonita.",
                     ],
                     "sintese": [
-                        f"Em síntese, {focus} junta uma dúvida e uma exigência: entender a {image} sem abandonar sua consequência concreta.",
+                        f"Em síntese, {focus} exige duas coisas: reconhecer a {image} e medir sua consequência concreta.",
                     ],
                     "nuance": [
-                        f"{focus.capitalize()} pede distinção: uma coisa é a intenção declarada, outra é o que a {image} revela no efeito concreto.",
+                        f"{focus.capitalize()} pede distinção: uma coisa é a intenção declarada, outra é o efeito que a {image} revela.",
                     ],
                 }
             else:
                 templates = {
                     "pergunta": [
-                        f"{prefix}se {focus} passa pela {image}, que consequência concreta sustenta o argumento que você acabou de propor?",
-                        f"{prefix}em {focus}, que prova mostra {test} sem cair em mera repetição?",
+                        f"{prefix}em {focus}, que evidência mostra {test} sem repetir a conclusão?",
+                        f"{prefix}que definição de {focus} muda a consequência prática do argumento?",
                     ],
                     "provocacao": [
-                        f"{prefix}contesto a facilidade da resposta: em {focus}, a {image} revela um custo oculto antes de chamar isso de verdade.",
-                        f"{prefix}o ponto incômodo é este: {focus} sem {concept} vira frase bonita e pouca transformação real.",
+                        f"{prefix}a resposta fácil sobre {focus} esconde o custo: a {image} mostra quem se beneficia da narrativa.",
+                        f"{prefix}o incômodo é este: {focus} sem {concept} vira frase forte e pouca responsabilidade real.",
                     ],
                     "discordancia": [
-                        f"{prefix}contesto essa rota: {focus} não se sustenta sem mostrar onde {concept} muda a consequência prática da tese.",
-                        f"{prefix}não aceito reduzir {focus} a consenso; a {image} ainda esconde a tensão principal.",
+                        f"{prefix}contesto essa rota: {focus} não se sustenta sem mostrar onde {concept} altera a consequência.",
+                        f"{prefix}não aceito reduzir {focus} a consenso; a {image} ainda deixa uma tensão sem resposta.",
                     ],
                     "concordancia": [
-                        f"{prefix}concordo com esse limite, mas {focus} ainda precisa de {concept} para não virar uma afirmação vazia.",
-                        f"{prefix}aceito parte da premissa: {focus} ganha força quando a {image} mostra sua consequência concreta.",
+                        f"{prefix}aceito esse limite, mas {focus} ainda precisa de {concept} para não virar afirmação vazia.",
+                        f"{prefix}aceito parte da premissa: {focus} ganha força quando a {image} mostra efeito concreto.",
                     ],
                     "sintese": [
-                        f"{prefix}em síntese, {focus} não pede vencedor; pede uma distinção em que a {image} preserve a tensão e avance a ideia.",
-                        f"{prefix}a síntese possível é estreita: {focus} vale quando {concept} impede tanto fuga quanto repetição.",
+                        f"{prefix}em síntese, {focus} não pede vencedor; pede uma distinção que preserve a tensão e avance a ideia.",
+                        f"{prefix}a síntese possível é estreita: {focus} vale quando {concept} impede fuga e repetição.",
                     ],
                     "nuance": [
-                        f"{prefix}faço uma ressalva: {focus} muda de sentido quando passa da intenção para a consequência concreta.",
-                        f"{prefix}a {image} ajuda a separar motivo, efeito e responsabilidade em {focus} antes de concluir.",
+                        f"{prefix}faço uma ressalva: {focus} muda de sentido quando sai da intenção e entra na consequência.",
+                        f"{prefix}a {image} ajuda a separar motivo, efeito e responsabilidade antes de concluir sobre {focus}.",
                     ],
                 }
             candidate_texts = templates.get(rhetorical.movement, templates["nuance"])

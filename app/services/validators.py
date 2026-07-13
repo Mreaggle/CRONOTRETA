@@ -192,6 +192,29 @@ def clean_fallback_speech(text: str, speaker_name: str = "", limit: int = 260) -
     return cleaned.strip() if len(cleaned.strip()) <= limit else truncate_at_punctuation(cleaned, limit)
 
 
+def polish_speech_text(text: str) -> tuple[str, bool]:
+    """Corrige ruídos mecânicos comuns sem reescrever o argumento.
+
+    Modelos pequenos e reparos emergenciais podem entregar pequenas falhas que
+    soam muito artificiais em TTS. Esta etapa é conservadora: remove pontuação
+    duplicada, corrige nomes frequentes e separa palavras coladas óbvias.
+    """
+    original = text
+    replacements = {
+        "Sócratas": "Sócrates",
+        "compaixãodeu-se": "compaixão deu-se",
+        "unída": "unida",
+        "perguntar,": "perguntas,",
+    }
+    for wrong, right in replacements.items():
+        text = text.replace(wrong, right)
+    text = re.sub(r"\s+([,.!?;:])", r"\1", text)
+    text = re.sub(r"([.!?]){2,}", r"\1", text)
+    text = re.sub(r"\.\s*\.", ".", text)
+    text = re.sub(r"\s{2,}", " ", text).strip()
+    return text, text != original
+
+
 def speech_has_forbidden_content(text: str) -> bool:
     return bool(EMOJI_RE.search(text) or STRUCTURED_META_RE.search(text))
 
@@ -313,7 +336,8 @@ class ResponseValidator:
         speech = str(data.get("speech", "")).strip()
         speech, prefix_removed = remove_speaker_prefix(speech, speaker_name)
         speech, quotes_removed = remove_wrapping_quote_noise(speech)
-        if prefix_removed or quotes_removed:
+        speech, polished = polish_speech_text(speech)
+        if prefix_removed or quotes_removed or polished:
             data["speech"] = speech
         data["addressed_turn_id"] = normalize_addressed_turn_id(
             data.get("addressed_turn_id")
@@ -411,6 +435,7 @@ class ResponseValidator:
                 if not STRUCTURED_META_RE.search(unwrapped) and not unwrapped.startswith(("{", "[")):
                     source = unwrapped
         speech = clean_fallback_speech(source, speaker_name)
+        speech, _ = polish_speech_text(speech)
         data["addressed_turn_id"] = normalize_addressed_turn_id(
             data.get("addressed_turn_id")
         )

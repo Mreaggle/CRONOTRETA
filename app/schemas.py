@@ -60,6 +60,7 @@ class Character(StrictSchema):
     avoid: list[str] = Field(default_factory=list, max_length=16)
     participation_weight: float = Field(default=1.0, ge=0.1, le=5.0)
     color: str
+    avatar_url: str | None = Field(default=None, max_length=300)
     tts: TTSProfile
     custom: bool = False
 

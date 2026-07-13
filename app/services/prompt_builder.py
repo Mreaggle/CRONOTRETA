@@ -82,6 +82,45 @@ def topic_terms(topic: str, *, limit: int = 10) -> list[str]:
     return terms
 
 
+def topic_focus(topic: str, *, limit: int = 80) -> str:
+    """Extrai uma âncora natural curta do tema, sem virar saco de palavras.
+
+    O fallback local precisa falar como humano. "nação e estados" é tecnicamente
+    derivado do tema, mas soa mecânico; esta função preserva blocos úteis como
+    "Estados Unidos", "soberba" ou "queda" para as frases emergenciais.
+    """
+    cleaned = re.sub(r"\s+", " ", topic.strip(" \t\r\n?.!;:"))
+    if not cleaned:
+        return "o tema"
+    clauses = [
+        part.strip(" ,;:-")
+        for part in re.split(r"[?!.;]|,\s*(?:e|mas|porém|pois)\b", cleaned)
+        if part.strip(" ,;:-")
+    ]
+    preferred = next(
+        (
+            part
+            for part in clauses
+            if re.search(
+                r"\b(Estados Unidos|soberba|queda|verdade|existência|demônios|consciência|livre-arbítrio)\b",
+                part,
+                re.IGNORECASE,
+            )
+        ),
+        clauses[0] if clauses else cleaned,
+    )
+    preferred = re.sub(
+        r"^(?:por que|porque|como|qual|quais|o que|a|o|os|as|um|uma)\s+",
+        "",
+        preferred,
+        flags=re.IGNORECASE,
+    ).strip(" ,;:-")
+    if len(preferred) <= limit:
+        return preferred or "o tema"
+    shortened = preferred[:limit].rsplit(" ", 1)[0].strip(" ,;:-")
+    return shortened or preferred[:limit].strip()
+
+
 def _character_value(character: Character | Mapping[str, Any], key: str, default: Any = "") -> Any:
     if isinstance(character, Mapping):
         return character.get(key, default)
@@ -155,6 +194,7 @@ class PromptBuilder:
         is_opening_turn = not compact_recent
         payload = {
             "TEMA_ORIGINAL": topic,
+            "FOCO_NATURAL_DO_TEMA": topic_focus(topic),
             "TERMOS_DO_TEMA": topic_terms(topic),
             "RESUMO_ACUMULADO": summary or {},
             "ULTIMAS_FALAS": compact_recent,

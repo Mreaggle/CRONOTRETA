@@ -2,6 +2,7 @@ import { api, normalizeList, readableError } from "./api.js";
 import { CouncilAudioPlayer } from "./audio-player.js";
 import {
   button,
+  characterAvatar,
   characterCard,
   dialogueTurn,
   el,
@@ -659,7 +660,7 @@ function raciocinioNotice(message, character = null, startedAt = 0) {
     role: "status",
     style: `--character:${color};--character-soft:${color}22`,
   }, [
-    el("div", { className: "turn-avatar", text: character?.symbol || "◇", "aria-hidden": "true" }),
+    characterAvatar(character),
     el("div", { className: "turn-body" }, [
       el("div", { className: "turn-meta" }, [
         el("strong", { text: character?.name || "Raciocínio" }),
