@@ -98,7 +98,7 @@ export function characterCard(character, selected, handlers = {}) {
   const selector = el("input", {
     type: "checkbox",
     checked: selected,
-    "aria-label": `${selected ? "Remover" : "Selecionar"} ${character.name}`,
+    "aria-label": `${selected ? "Desconvocar" : "Convocar"} ${character.name}`,
     onchange: () => handlers.onToggle?.(character),
   });
   const symbol = characterAvatar(character, "character-symbol");
@@ -154,7 +154,7 @@ export function dialogueTurn(turn, character, active = false, options = {}) {
     el("div", { className: "turn-body" }, [
       el("div", { className: "turn-meta" }, [
         el("strong", { text: character?.name || turn.speaker_name || turn.speaker_id || "Conselheiro" }),
-        el("span", { text: `Fala ${String(turn.turn_number || "—").padStart(3, "0")}` }),
+        el("span", { text: `Eco ${String(turn.turn_number || "—").padStart(3, "0")}` }),
         thoughtLabel ? el("span", { text: thoughtLabel }) : null,
         active ? el("span", { className: "voice-wave", "aria-label": "Falando agora" }, [el("i"), el("i"), el("i"), el("i")]) : null,
         canReplay ? button("Ouvir", {

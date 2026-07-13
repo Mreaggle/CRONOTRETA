@@ -45,7 +45,7 @@ class AvatarConfig:
         runtime = Path(os.getenv("RUNTIME_DIR", str(PROJECT_ROOT / "runtime"))).resolve()
         configured_max = int(os.getenv("AVATAR_MAX_BATCH", "5") or "5")
         return cls(
-            model=model or os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-1-mini"),
+            model=model or os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-1.5"),
             quality=quality or os.getenv("AVATAR_IMAGE_QUALITY", "low"),
             size=os.getenv("AVATAR_IMAGE_SIZE", "1024x1024"),
             output_format=os.getenv("AVATAR_OUTPUT_FORMAT", "png"),

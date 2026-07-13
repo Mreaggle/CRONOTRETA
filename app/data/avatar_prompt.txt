@@ -5,6 +5,7 @@ STYLE
 - Inspired by the compact NPC portraits and interface artwork of classic DOS mystery, investigation and graphic adventure games.
 - Clean, deliberately low-resolution pixel art.
 - Hand-placed pixel appearance.
+- Minimal iconic design, using only the features needed to identify the character.
 - No modern digital painting.
 - No photorealism.
 - No smooth vector art.
@@ -33,7 +34,18 @@ RENDERING
 - No soft gradients.
 - No painterly brush strokes.
 - No smooth airbrushing.
-- Limited VGA-inspired palette of approximately 32–64 colors.
+- Limited VGA-inspired palette of approximately 16–32 colors.
+- Prefer solid color blocks over texture.
+- Use clean flat clusters of color.
+- Avoid excessive hue variation within the same clothing, hair or skin area.
+- No hatching.
+- No crosshatching.
+- No black scratch marks.
+- No thin random black lines.
+- No texture noise.
+- No distressed ink.
+- No sketch strokes.
+- No decorative line clutter.
 - Large readable color clusters.
 - Simplified facial details.
 - Strong silhouette.
@@ -52,9 +64,12 @@ LIGHTING
 
 CHARACTER DESIGN
 - The subject must be immediately recognizable as [CHARACTER].
-- Use only the most iconic facial features, hairstyle, beard, clothing, headwear or symbolic accessory associated with the character.
+- Prioritize immediate recognition through iconic face shape, hairstyle, beard, clothing, headwear or one simple symbolic object.
+- Use at most one or two simple adornments or objects.
 - Favor visual clarity over historical micro-detail.
 - Avoid excessive accessories.
+- Avoid excessive costume details.
+- Avoid complex jewelry patterns.
 - Avoid elaborate backgrounds.
 - Avoid unnecessary realism.
 - Clothing should communicate the archetype clearly.

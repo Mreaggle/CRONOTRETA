@@ -11,6 +11,14 @@ na sua máquina.
 > Personagens são interpretações ficcionais e procedurais, não representações históricas ou
 > doutrinárias exatas.
 
+## Documentação do projeto
+
+- [Setup do zero](docs/setup-from-zero.md): instalação limpa em Linux/WSL e Windows.
+- [Guia para agentes](docs/agent-guide.md): regras de escopo, segurança, validação e Git.
+- [Guia visual DOS/dark fantasy](docs/ui-style-guide.md): padrões de UI, fontes, paleta e copy.
+- [Avatares e assets](docs/avatar-assets.md): geração, versionamento e pós-processamento.
+- [Motor e runtime](docs/runtime-engine.md): limites para buffer, fallback, TTS e WebSocket.
+
 ## Pré-requisitos
 
 - Python 3.11 ou mais recente, com `venv` e `pip`;
@@ -200,7 +208,7 @@ Crie um arquivo `.env` na raiz do projeto, ou defina as variáveis no ambiente:
 
 ```env
 OPENAI_API_KEY=sua_chave
-OPENAI_IMAGE_MODEL=gpt-image-1-mini
+OPENAI_IMAGE_MODEL=gpt-image-1.5
 AVATAR_IMAGE_QUALITY=low
 AVATAR_IMAGE_SIZE=1024x1024
 AVATAR_MAX_BATCH=5
@@ -210,7 +218,11 @@ AVATAR_PIXEL_BASE_SIZE=64
 ```
 
 O repositório inclui apenas `.env.example`. O `.gitignore` impede commit de `.env`,
-`runtime/` e PNGs gerados em `app/static/assets/avatars/`.
+`runtime/` e novos PNGs gerados em `app/static/assets/avatars/`.
+
+O conjunto inicial de avatares, fontes locais e logo oficial é versionado como asset do
+produto. Regenerações locais continuam ignoradas por padrão; se for necessário substituir o
+lote oficial, use `git add -f` conscientemente nos arquivos de avatar.
 
 Uso recomendado:
 
@@ -240,6 +252,8 @@ Detalhes de segurança e custo:
 - `--dry-run` não chama a API e não gera custo;
 - arquivos existentes são ignorados, exceto com `--force`;
 - o pós-processamento cria localmente as versões 64, 128 e 256 com nearest-neighbor;
+- `gpt-image-2` pode estar disponível na conta, mas não deve ser assumido como compatível
+  com `background=transparent`; use um modelo que aceite PNG com alpha real;
 - configure orçamento, alertas e limites no projeto da API antes de rodar lotes.
 
 O painel técnico recolhível mostra modelo, contexto, estado, saúde do buffer, latências,
@@ -367,6 +381,7 @@ esperada de uso. Consulte `runtime/logs/app.log` se o health check não responde
 
 ```text
 app/                  backend FastAPI, domínio, serviços e frontend estático
+docs/                 guias para setup, UI, assets, agentes e runtime
 runtime/              banco e artefatos locais ignorados pelo Git
 scripts/              instalação, execução e smoke test multiplataforma
 tests/                testes unitários e integração com fakes

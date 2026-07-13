@@ -28,7 +28,46 @@ const examples = [
   "A verdade deve ser útil?",
 ];
 const filters = ["Todos", "Filosofia", "Religião", "Mitologia", "Ciência", "Misticismo"];
-const preparationSteps = ["Verificando Ollama", "Aquecendo modelo", "Organizando o conselho", "Gerando argumentos", "Preparando vozes", "Calculando margem de continuidade"];
+const preparationSteps = ["Consultando o Oráculo", "Despertando a mente", "Traçando o círculo", "Semeando ideias", "Dando voz", "Firmando o fluxo"];
+const preparationStageKeys = ["ollama", "modelo", "conselho", "argumentos", "vozes", "continuidade"];
+const preparationPhrases = [
+  "Invocando espíritos antigos...",
+  "Despertando seres ancestrais...",
+  "Traçando o círculo do conselho...",
+  "Colocando entidades face a face...",
+  "Semeando a discórdia divina...",
+  "Afinando vozes além do véu...",
+  "Consultando memórias esquecidas...",
+  "Costurando ecos do passado...",
+  "Acendendo a chama do debate...",
+  "Abrindo as portas do limiar...",
+  "Ordenando o caos das ideias...",
+  "Preparando a primeira provocação...",
+  "As entidades reconhecem o tema...",
+  "O conselho toma seus lugares...",
+  "Silêncio. Algo antigo está acordando...",
+  "O véu se torna mais fino...",
+  "As primeiras palavras procuram forma...",
+  "As vozes atravessam a escuridão...",
+  "Firmando o pacto entre as ideias...",
+];
+const technicalLabels = {
+  model: "Mente invocada",
+  context: "Memória preservada",
+  state: "Estado do círculo",
+  ready: "Ecos preparados",
+  buffer: "Fôlego restante",
+  ewma: "Tempo entre mundos",
+  p95: "Eco mais distante",
+  tts: "Tempo para dar voz",
+  next: "Próxima entidade",
+  tokens: "Memória estimada",
+  summary: "Última crônica",
+  mode: "Círculo",
+  repairs: "Rupturas remendadas",
+  ws: "Canal do éter",
+};
+let preparationPhraseTimer = 0;
 const resumableStates = new Set(["interrupted", "created", "ready", "paused", "error"]);
 const activeStates = new Set(["preparing", "ready", "running", "paused", "stopping"]);
 let characterFilter = "Todos";
@@ -104,6 +143,18 @@ function turnsFrom(value) {
 
 function safeColor(value, fallback = "#b68a52") {
   return /^#[0-9a-f]{6}$/i.test(value || "") ? value : fallback;
+}
+
+function narrativeStatusMessage(message) {
+  const text = String(message || "").trim();
+  if (!text) return "";
+  const normalized = text.toLocaleLowerCase("pt-BR");
+  if (normalized.includes("buffer") || normalized.includes("starvation")) return "O conselho reorganiza o pensamento. As próximas palavras ainda estão tomando forma.";
+  if (normalized.includes("tts") || normalized.includes("wav") || normalized.includes("áudio") || normalized.includes("audio")) return "Dando voz aos arquétipos.";
+  if (normalized.includes("ollama") || normalized.includes("modelo")) return "Consultando o Oráculo.";
+  if (normalized.includes("websocket")) return "O canal do éter oscila.";
+  if (normalized.includes("racioc")) return text;
+  return text;
 }
 
 function queueRender() {
@@ -194,7 +245,7 @@ function renderHome() {
     textarea,
     el("div", { className: "composer-footer" }, [
       el("div", {}, [count, el("small", { id: "topic-help", className: "muted", text: " · salvo somente neste navegador" }), error]),
-      button("Escolher participantes", { onclick: proceed }),
+      button("Escolher os Arquétipos", { onclick: proceed }),
     ]),
   ]);
   const exampleList = el(
@@ -214,16 +265,16 @@ function renderHome() {
     ),
   );
   const healthStrip = el("div", { className: "health-strip", "aria-label": "Serviços locais" }, [
-    statusPill(health.ollamaOk ? "Ollama conectado" : "Ollama indisponível", health.ollamaOk ? "ok" : "error"),
-    statusPill(health.currentModel ? `Modelo: ${health.currentModel}` : "Nenhum modelo detectado", health.currentModel ? "ok" : "warn"),
-    statusPill(health.ttsOk ? "eSpeak NG detectado" : "eSpeak NG ausente", health.ttsOk ? "ok" : "error"),
-    statusPill("Modo totalmente offline", "ok"),
+    statusPill(health.ollamaOk ? "O Oráculo responde" : "O Oráculo permanece em silêncio", health.ollamaOk ? "ok" : "error"),
+    statusPill(health.currentModel ? `Uma mente aguarda: ${health.currentModel}` : "Nenhuma mente respondeu", health.currentModel ? "ok" : "warn"),
+    statusPill(health.ttsOk ? "As vozes estão prontas" : "Nenhuma voz atravessa o véu", health.ttsOk ? "ok" : "error"),
+    statusPill("O selo local está intacto", "ok"),
   ]);
   return el("section", { className: "page hero", "aria-labelledby": "home-title" }, [
     el("div", { className: "hero-mark", "aria-hidden": "true" }, [el("span", { text: "◈" })]),
-    el("p", { className: "eyebrow", text: "Simulador filosófico procedural" }),
+    el("p", { className: "eyebrow", text: "Jogo filosófico procedural" }),
     el("h1", { id: "home-title", text: "CRONOTRETA" }),
-    el("p", { className: "hero-subtitle", text: "Ideias antigas. Máquinas locais. Discussões infinitas." }),
+    el("p", { className: "hero-subtitle", text: "Questões antigas. Vozes locais. Um círculo à beira do abismo." }),
     composer,
     exampleList,
     healthStrip,
@@ -233,16 +284,16 @@ function renderHome() {
 function renderParticipants() {
   const state = store.get();
   const max = state.config.allow_twelve ? 12 : 8;
-  const selectionCount = el("strong", { text: `${state.selectedIds.length} de ${max} selecionados` });
-  const warning = el("span", { className: "muted", text: state.selectedIds.length > 8 ? "Mais de 8 participantes aumenta a latência e o contexto." : "Escolha entre 2 e 8 vozes." });
+  const selectionCount = el("strong", { text: `${state.selectedIds.length} de ${max} arquétipos convocados` });
+  const warning = el("span", { className: "muted", text: state.selectedIds.length > 8 ? "Um círculo amplo exige mais fôlego da máquina local." : "Convoque entre 2 e 8 vozes." });
   const grid = el("div", { className: "character-grid", "aria-live": "polite" });
   const search = el("input", { type: "search", value: characterSearch, placeholder: "Buscar por nome, tradição ou ideia…", "aria-label": "Buscar personagens" });
   search.value = characterSearch;
 
   function refreshSelectionUi() {
     const current = store.get();
-    selectionCount.textContent = `${current.selectedIds.length} de ${max} selecionados`;
-    warning.textContent = current.selectedIds.length > 8 ? "Mais de 8 participantes aumenta a latência e o contexto." : "Escolha entre 2 e 8 vozes.";
+    selectionCount.textContent = `${current.selectedIds.length} de ${max} arquétipos convocados`;
+    warning.textContent = current.selectedIds.length > 8 ? "Um círculo amplo exige mais fôlego da máquina local." : "Convoque entre 2 e 8 vozes.";
     continueButton.disabled = current.selectedIds.length < 2;
     grid.querySelectorAll("[data-character-id]").forEach((card) => {
       const selected = current.selectedIds.includes(card.dataset.characterId);
@@ -272,7 +323,7 @@ function renderParticipants() {
         }),
       ),
     );
-    if (!filtered.length) grid.append(el("div", { className: "empty-state" }, [el("strong", { text: "Nenhuma voz encontrada" }), el("span", { text: "Altere a busca ou o filtro." })]));
+    if (!filtered.length) grid.append(el("div", { className: "empty-state" }, [el("strong", { text: "NENHUM ARQUÉTIPO RESPONDEU" }), el("span", { text: "Altere a busca ou o filtro." })]));
   }
   search.addEventListener("input", () => {
     characterSearch = search.value;
@@ -298,30 +349,30 @@ function renderParticipants() {
       }),
     ),
   );
-  const continueButton = button("Continuar", {
+  const continueButton = button("Prosseguir ao Círculo", {
     disabled: state.selectedIds.length < 2,
     onclick: () => {
-      if (store.get().selectedIds.length < 2) return toast("Selecione pelo menos dois participantes.", "error");
+      if (store.get().selectedIds.length < 2) return toast("Convoque ao menos dois arquétipos.", "error");
       navigate("config", "configuracao");
     },
   });
   updateGrid();
   return el("section", { className: "page", "aria-labelledby": "participants-title" }, [
     el("div", { className: "page-heading" }, [
-      el("p", { className: "eyebrow", text: "Composição do conselho" }),
-      el("h1", { id: "participants-title", text: "Escolha as perspectivas" }),
-      el("p", { text: "Cada voz tem um repertório argumentativo e um perfil de fala local. A diversidade produz debates mais férteis." }),
+      el("p", { className: "eyebrow", text: "Reunir o conselho" }),
+      el("h1", { id: "participants-title", text: "Escolher os Arquétipos" }),
+      el("p", { text: "Cada voz guarda uma forma de pensar. Um círculo diverso produz confrontos mais vivos." }),
     ]),
     el("div", { className: "toolbar" }, [
       el("div", { className: "search-control" }, [icon("search"), search]),
       tabs,
-      button("Criar personagem", { className: "button button-secondary", onclick: () => openCharacterModal(null, false) }),
+      button("Forjar Arquétipo", { className: "button button-secondary", onclick: () => openCharacterModal(null, false) }),
     ]),
     grid,
     el("div", { className: "selection-bar" }, [
       el("div", {}, [selectionCount, el("br"), warning]),
       el("div", { className: "selection-actions" }, [
-        button("Aleatórios", {
+        button("Confiar ao Destino", {
           className: "button-ghost",
           onclick: () => {
             const ids = [...state.characters].sort(() => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32 - 0.5).slice(0, Math.min(4, max)).map(charId);
@@ -329,7 +380,7 @@ function renderParticipants() {
             refreshSelectionUi();
           },
         }),
-        button("Limpar", { className: "button-ghost", onclick: () => { store.setSelected([], { silent: true }); refreshSelectionUi(); } }),
+        button("Desfazer Convocação", { className: "button-ghost", onclick: () => { store.setSelected([], { silent: true }); refreshSelectionUi(); } }),
         continueButton,
       ]),
     ]),
@@ -341,7 +392,7 @@ function toggleCharacter(character, max, { silent = false } = {}) {
   const id = charId(character);
   const selected = state.selectedIds.includes(id);
   if (!selected && state.selectedIds.length >= max) {
-    toast(`O limite atual é de ${max} participantes. Ative o limite ampliado nas configurações da sessão.`, "error");
+    toast(`O limite atual é de ${max} arquétipos. Ative o conselho ampliado nas configurações.`, "error");
     return;
   }
   store.setSelected(selected ? state.selectedIds.filter((item) => item !== id) : [...state.selectedIds, id], { silent });
@@ -353,7 +404,7 @@ async function previewCharacter(character, control) {
   try {
     await player.unlock();
     const url = await api.previewVoice({ character_id: charId(character) });
-    if (!url) throw new Error("A prévia não retornou um arquivo de áudio.");
+    if (!url) throw new Error("A prévia não retornou uma voz.");
     const preview = new Audio(url);
     preview.volume = store.get().config.volume;
     await preview.play();
@@ -376,15 +427,15 @@ function renderConfig() {
   const models = store.get().models.map((model) => (typeof model === "string" ? model : model.name || model.model)).filter(Boolean);
   const modelLabel = (model) => model === "qwen3:1.7b" ? `${model} · recomendado` : /(?:^|:)0[.,]?6b/i.test(model) ? `${model} · ultraleve` : model;
   const modelGuidance = (model) => /(?:^|:)0[.,]?6b/i.test(model)
-    ? "Modelo ultraleve: economiza memória, mas pode perder personalidade, coerência e exigir mais reparos. Prefira 1,7B ou maior quando possível."
+    ? "Mente ultraleve: economiza memória, mas pode perder personalidade, coerência e exigir mais reparos. Prefira 1,7B ou maior quando possível."
     : model === "qwen3:1.7b"
-      ? "Recomendado entre as opções compactas: tende a seguir melhor personalidade, coerência e JSON estruturado."
-      : "Somente modelos já instalados; modelos maiores tendem a seguir melhor os contratos dos personagens.";
-  const modelSelect = el("select", { id: "session-model", "aria-label": "Modelo Ollama" }, models.map((model) => el("option", { value: model, text: modelLabel(model) })));
+      ? "Recomendado entre as opções compactas: tende a seguir melhor personalidade, coerência e estrutura."
+      : "Somente mentes locais já instaladas; modelos maiores tendem a sustentar melhor os personagens.";
+  const modelSelect = el("select", { id: "session-model", "aria-label": "Mente do Oráculo" }, models.map((model) => el("option", { value: model, text: modelLabel(model) })));
   if (config.model && models.includes(config.model)) modelSelect.value = config.model;
-  const modelHint = el("small", { text: models.length ? modelGuidance(modelSelect.value) : "Nenhum modelo detectado pelo Ollama." });
+  const modelHint = el("small", { text: models.length ? modelGuidance(modelSelect.value) : "Nenhuma mente local respondeu." });
   modelSelect.addEventListener("change", () => { modelHint.textContent = modelGuidance(modelSelect.value); });
-  const modelField = el("div", { className: "field" }, [el("label", { for: "session-model", text: "Modelo Ollama" }), modelSelect, modelHint]);
+  const modelField = el("div", { className: "field" }, [el("label", { for: "session-model", text: "Mente do Oráculo" }), modelSelect, modelHint]);
   const ctx = el("select", {}, [4096, 8192, 16384, 32768].map((n) => el("option", { value: n, text: new Intl.NumberFormat("pt-BR").format(n) })));
   ctx.value = String(config.num_ctx);
   const duration = el("select", {}, [20, 40, 60, 80, 120].map((n) => el("option", { value: n, text: `${n} falas` })));
@@ -393,9 +444,9 @@ function renderConfig() {
   const temperatureOutput = el("span", { className: "range-output", text: Number(config.temperature).toLocaleString("pt-BR", { minimumFractionDigits: 1 }) });
   temperature.addEventListener("input", () => (temperatureOutput.textContent = Number(temperature.value).toLocaleString("pt-BR", { minimumFractionDigits: 1 })));
   const buffer = el("select", {}, [
-    el("option", { value: "economico", text: "Econômico · 5 falas / 18 s" }),
-    el("option", { value: "equilibrado", text: "Equilibrado · 8 falas / 25 s" }),
-    el("option", { value: "seguro", text: "Seguro · 10 falas / 40 s" }),
+    el("option", { value: "economico", text: "Véu Fino · 5 ecos / 18 s" }),
+    el("option", { value: "equilibrado", text: "Círculo Estável · 8 ecos / 25 s" }),
+    el("option", { value: "seguro", text: "Círculo Fortificado · 10 ecos / 40 s" }),
   ]);
   buffer.value = ({ economy: "economico", balanced: "equilibrado", safe: "seguro" })[config.buffer_mode] || config.buffer_mode;
   const autoTts = el("input", { type: "checkbox", checked: config.auto_tts, "aria-label": "Reproduzir voz automaticamente" });
@@ -426,31 +477,31 @@ function renderConfig() {
   };
   const start = async () => {
     saveConfig();
-    if (state.topic.trim().length < 10 || state.selectedIds.length < 2) return toast("Tema e pelo menos dois participantes são obrigatórios.", "error");
+    if (state.topic.trim().length < 10 || state.selectedIds.length < 2) return toast("A questão e ao menos dois arquétipos são obrigatórios.", "error");
     if (state.selectedIds.length > (extended.checked ? 12 : 8)) return toast("Reduza o conselho ou habilite o limite ampliado.", "error");
     await beginSession();
   };
   const configPanel = el("div", { className: "panel" }, [
-    el("section", { className: "panel-section" }, [el("h2", { text: "Motor local" }), el("div", { className: "form-grid" }, [modelField, field("Janela de contexto", ctx, "Resumo e falas recentes permanecem na memória ativa.")])]),
-    el("section", { className: "panel-section" }, [el("h2", { text: "Ritmo do conselho" }), el("div", { className: "form-grid" }, [field("Duração", duration), field("Temperatura", el("div", {}, [temperature, temperatureOutput]), "Valores altos ampliam a diversidade."), field("Margem de continuidade", buffer), field("Velocidade da voz", rate)])]),
+    el("section", { className: "panel-section" }, [el("h2", { text: "Mente local" }), el("div", { className: "form-grid" }, [modelField, field("Memória do Conselho", ctx, "Resumo e falas recentes permanecem na memória ativa.")])]),
+    el("section", { className: "panel-section" }, [el("h2", { text: "Ritmo do conselho" }), el("div", { className: "form-grid" }, [field("Extensão do Debate", duration), field("Imprevisibilidade", el("div", {}, [temperature, temperatureOutput]), "Valores altos ampliam a diversidade."), field("Margem do Véu", buffer), field("Velocidade da voz", rate)])]),
     el("section", { className: "panel-section" }, [
       el("h2", { text: "Voz e capacidade" }),
-      el("div", { className: "switch-row" }, [el("div", {}, [el("strong", { text: "Reprodução automática" }), el("br"), el("small", { className: "muted", text: "O áudio começará após a preparação real." })]), autoTts]),
+      el("div", { className: "switch-row" }, [el("div", {}, [el("strong", { text: "Dar voz automaticamente" }), el("br"), el("small", { className: "muted", text: "As vozes começam quando o círculo estiver pronto." })]), autoTts]),
       el("div", { className: "switch-row" }, [el("div", {}, [el("strong", { text: "Conselho ampliado" }), el("br"), el("small", { className: "muted", text: "Permite até 12 vozes, com possível impacto de desempenho." })]), extended]),
-      field("Volume inicial", el("div", {}, [volume, volumeOutput])),
+      field("Intensidade das Vozes", el("div", {}, [volume, volumeOutput])),
     ]),
   ]);
   const summary = el("aside", { className: "panel sticky-summary" }, [
-    el("section", { className: "panel-section" }, [el("p", { className: "eyebrow", text: "Tema" }), el("p", { className: "summary-topic", text: state.topic })]),
+    el("section", { className: "panel-section" }, [el("p", { className: "eyebrow", text: "Questão lançada" }), el("p", { className: "summary-topic", text: state.topic })]),
     el("section", { className: "panel-section" }, [
-      el("h3", { text: `Participantes · ${selected.length}` }),
+      el("h3", { text: `Arquétipos · ${selected.length}` }),
       el("div", { className: "participant-mini-list" }, selected.map((character) => el("span", { className: "participant-mini", style: `--character:${safeColor(character.color)};--character-soft:${safeColor(character.color)}22` }, [el("span", { text: character.symbol || "◇" }), el("span", { text: character.name })]))),
-      button("Alterar participantes", { className: "button-ghost", onclick: () => { saveConfig(); navigate("participants", "participantes"); } }),
+      button("Alterar Arquétipos", { className: "button-ghost", onclick: () => { saveConfig(); navigate("participants", "participantes"); } }),
     ]),
-    el("section", { className: "panel-section" }, [button("Iniciar discussão", { disabled: !models.length, onclick: start }), el("p", { className: "muted", text: "O primeiro clique autoriza o áudio; a reprodução só será liberada após o buffer atingir a margem escolhida." })]),
+    el("section", { className: "panel-section" }, [button("Abrir o Conselho", { disabled: !models.length, onclick: start }), el("p", { className: "muted", text: "O primeiro clique autoriza as vozes; o conselho só começa quando o círculo estiver pronto." })]),
   ]);
   return el("section", { className: "page", "aria-labelledby": "config-title" }, [
-    el("div", { className: "page-heading" }, [el("p", { className: "eyebrow", text: "Preparar sessão" }), el("h1", { id: "config-title", text: "Ritmo, memória e voz" }), el("p", { text: "Ajuste apenas o necessário. Os valores equilibrados funcionam bem na maioria dos computadores." })]),
+    el("div", { className: "page-heading" }, [el("p", { className: "eyebrow", text: "Preparar o rito" }), el("h1", { id: "config-title", text: "Ritmo, memória e voz" }), el("p", { text: "Ajuste apenas o necessário. O círculo estável funciona bem na maioria dos computadores." })]),
     el("div", { className: "config-layout" }, [configPanel, summary]),
   ]);
 }
@@ -513,15 +564,16 @@ function renderPreparation() {
   return el("section", { className: "page preparation-page", "aria-labelledby": "preparation-title", dataset: { preparationRoot: "true", maxStage: String(view.activeStep) } }, [
     orbital,
     el("div", { className: "preparation-copy" }, [
-      el("p", { className: "eyebrow", text: "Preparação baseada no buffer real" }),
+      el("p", { className: "eyebrow", text: "O limiar se abre" }),
       el("h1", { id: "preparation-title", text: "O conselho desperta" }),
-      el("p", { className: "muted", text: "As falas são escritas, validadas e convertidas em WAV antes de a sessão ser liberada." }),
+      el("p", { className: "muted", text: "As vozes se reúnem além do véu. Quando o círculo estiver completo, o conselho começará." }),
+      el("p", { className: "prep-incantation", text: preparationPhrases[0], "aria-hidden": "true", dataset: { prepPhrase: "true", phraseIndex: "0" } }),
       el("div", { className: "stage-list" }, preparationSteps.map((step, index) => el("div", { className: `stage-item${index < view.activeStep ? " done" : index === view.activeStep ? " active" : ""}`, dataset: { prepStage: String(index) } }, [el("span", { className: "stage-marker", text: index < view.activeStep ? "✓" : String(index + 1), dataset: { prepMarker: String(index) } }), el("span", { text: step })]))),
-      el("div", { className: "real-progress" }, [el("div", { className: "progress-track", role: "progressbar", "aria-label": "Margem de continuidade", "aria-valuenow": String(Math.round(view.percent)), "aria-valuemin": "0", "aria-valuemax": "100", dataset: { prepProgress: "true" } }, [el("div", { className: "progress-fill", style: `width:${view.percent}%`, dataset: { prepFill: "true" } })]), el("small", { className: "muted", text: view.summary, dataset: { prepSummary: "true" } })]),
+      el("div", { className: "real-progress" }, [el("div", { className: "progress-track", role: "progressbar", "aria-label": "Margem do Véu", "aria-valuenow": String(Math.round(view.percent)), "aria-valuemin": "0", "aria-valuemax": "100", dataset: { prepProgress: "true" } }, [el("div", { className: "progress-fill", style: `width:${view.percent}%`, dataset: { prepFill: "true" } })]), el("small", { className: "muted", text: view.summary, dataset: { prepSummary: "true" } })]),
       el("div", { className: "preparation-metrics" }, [
-        metric("Falas prontas", view.readyTurns, "ready"), metric("Áudio disponível", `${view.readySeconds.toFixed(1)} s`, "seconds"), metric("Latência média", view.latency ? `${view.latency.toFixed(1)} s` : "medindo", "latency"), metric("Voz em preparo", view.currentCharacter, "character"),
+        metric("Vozes no limiar", view.readyTurns, "ready"), metric("Fôlego acumulado", `${view.readySeconds.toFixed(1)} s`, "seconds"), metric("Tempo entre mundos", view.latency ? `${view.latency.toFixed(1)} s` : "medindo", "latency"), metric("Entidade em vigília", view.currentCharacter, "character"),
       ]),
-      button("Cancelar preparação", { className: "button button-danger", onclick: stopCurrentSession }),
+      button("Romper o círculo", { className: "button button-danger", onclick: stopCurrentSession }),
     ]),
   ]);
 }
@@ -533,7 +585,7 @@ function preparationViewModel(progress, previousStage = -1) {
   const targetSeconds = Number(valueOf(progress, "target_seconds", "target_buffer_seconds") || 25);
   const percent = Math.min(100, Math.max(0, Math.min(readyTurns / Math.max(1, targetTurns), readySeconds / Math.max(1, targetSeconds)) * 100));
   const normalizedStage = String(valueOf(progress, "stage", "message") || "gerando_argumentos").replaceAll("_", " ").toLocaleLowerCase("pt-BR");
-  let activeStep = preparationSteps.findIndex((step) => normalizedStage.includes(step.split(" ")[0].toLocaleLowerCase("pt-BR")));
+  let activeStep = preparationStageKeys.findIndex((key) => normalizedStage.includes(key));
   if (activeStep < 0) activeStep = Math.min(5, Math.floor(percent / 18));
   activeStep = Math.max(previousStage, activeStep);
   const currentId = valueOf(progress, "current_character_id", "current_speaker_id");
@@ -543,6 +595,23 @@ function preparationViewModel(progress, previousStage = -1) {
   const statusMessage = String(valueOf(progress, "status_message", "statusMessage") || "");
   const summary = `Bufferizando: ${Math.round(percent)}%${adaptive}`;
   return { readyTurns, readySeconds, targetTurns, targetSeconds, percent, activeStep, currentCharacter, latency, summary, statusMessage };
+}
+
+function startPreparationPhraseRotation() {
+  if (preparationPhraseTimer) return;
+  preparationPhraseTimer = window.setInterval(() => {
+    const target = app.querySelector("[data-prep-phrase]");
+    if (!target || store.get().screen !== "preparing") return stopPreparationPhraseRotation();
+    const next = (Number(target.dataset.phraseIndex || 0) + 1) % preparationPhrases.length;
+    target.dataset.phraseIndex = String(next);
+    target.textContent = preparationPhrases[next];
+  }, 3000);
+}
+
+function stopPreparationPhraseRotation() {
+  if (!preparationPhraseTimer) return;
+  window.clearInterval(preparationPhraseTimer);
+  preparationPhraseTimer = 0;
 }
 
 function updatePreparationView() {
@@ -602,13 +671,13 @@ function renderLive() {
     while (interventionIndex < interventions.length) transcript.append(userIntervention(interventions[interventionIndex++]));
     if (state.recoveryNotice) transcript.append(raciocinioNotice(state.recoveryNotice, characterById(state.recoveryCharacterId), state.recoveryStartedAt));
   }
-  const backPresent = button("Voltar ao presente", { className: "button back-present", onclick: () => {
+  const backPresent = button("Retornar ao Presente", { className: "button back-present", onclick: () => {
     scrollDialogueToBottom();
   } });
-  const interventionInput = el("input", { id: "intervention-input", maxlength: "2000", placeholder: "Intervir no debate…", "aria-label": "Sua intervenção" });
+  const interventionInput = el("input", { id: "intervention-input", maxlength: "2000", placeholder: "Falar ao círculo…", "aria-label": "Sua intervenção" });
   interventionInput.value = interventionDraft;
   interventionInput.addEventListener("input", () => (interventionDraft = interventionInput.value));
-  const interventionForm = el("form", { className: "intervention-form" }, [interventionInput, button("Enviar", { className: "button button-secondary", type: "submit" })]);
+  const interventionForm = el("form", { className: "intervention-form" }, [interventionInput, button("Lançar", { className: "button button-secondary", type: "submit" })]);
   interventionForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const content = interventionInput.value.trim();
@@ -631,13 +700,13 @@ function renderLive() {
     }
   });
   const paused = state.paused || status === "paused";
-  const pauseButton = el("button", { type: "button", className: "control-button primary", "aria-label": paused ? "Continuar debate" : "Pausar debate", title: paused ? "Continuar" : "Pausar", onclick: paused ? resumeCurrentSession : pauseCurrentSession }, [icon(paused ? "play" : "pause")]);
-  const muteButton = el("button", { type: "button", className: "control-button", "aria-label": state.muted ? "Ativar som" : "Silenciar", title: state.muted ? "Ativar som" : "Silenciar", onclick: () => {
+  const pauseButton = el("button", { type: "button", className: "control-button primary", "aria-label": paused ? "Retomar o Rito" : "Suspender o Rito", title: paused ? "Retomar" : "Suspender", onclick: paused ? resumeCurrentSession : pauseCurrentSession }, [icon(paused ? "play" : "pause")]);
+  const muteButton = el("button", { type: "button", className: "control-button", "aria-label": state.muted ? "Restaurar as vozes" : "Silenciar as Vozes", title: state.muted ? "Restaurar as vozes" : "Silenciar", onclick: () => {
     const muted = !store.get().muted;
     player.configure({ muted });
     store.set({ muted });
   } }, [icon(state.muted ? "mute" : "volume")]);
-  const volume = el("input", { type: "range", min: "0", max: "1", step: ".05", value: state.config.volume, "aria-label": "Volume" });
+  const volume = el("input", { type: "range", min: "0", max: "1", step: ".05", value: state.config.volume, "aria-label": "Intensidade das Vozes" });
   volume.addEventListener("input", () => {
     player.configure({ volume: Number(volume.value) });
     store.updateConfig({ volume: Number(volume.value) }, { silent: true });
@@ -648,35 +717,35 @@ function renderLive() {
   const controls = readOnly
     ? el("div", { className: "live-controls" }, [
         el("div", { className: "playback-controls" }, [
-          button("Voltar ao arquivo", { className: "button button-secondary", onclick: openArchive }),
-          replayCount ? button("Reproduzir conversa", { className: "button-ghost", iconName: "play", onclick: replayCurrentTranscript }) : null,
+          button("Voltar às Crônicas", { className: "button button-secondary", onclick: openArchive }),
+          replayCount ? button("Ouvir Crônica", { className: "button-ghost", iconName: "play", onclick: replayCurrentTranscript }) : null,
         ]),
         el("span", {
           className: "muted",
           text: completed
             ? replayCount
-              ? "Esta sessão foi concluída e pode ser ouvida novamente enquanto os WAVs locais existirem."
-              : "Esta sessão foi concluída e preservada localmente."
+              ? "Esta crônica foi selada e pode ser ouvida novamente enquanto as vozes locais existirem."
+              : "Esta crônica foi selada e preservada localmente."
             : status === "stopping"
-              ? "O conselho prepara a síntese final e o arquivo Markdown."
-              : "Esta sessão está interrompida; continue para recriar sua margem de áudio.",
+              ? "O conselho prepara a síntese final e sela a crônica."
+              : "Este conselho foi disperso; reabra para recompor o círculo.",
         }),
         status === "stopping"
           ? null
           : resumableStates.has(status)
-            ? button("Continuar sessão", { iconName: "refresh", onclick: () => continueSession(getSessionId()) })
-            : button("Exportar Markdown", { iconName: "download", onclick: () => downloadMarkdown(getSessionId()) }),
+            ? button("Reabrir o Conselho", { iconName: "refresh", onclick: () => continueSession(getSessionId()) })
+            : button("Selar em Crônica", { iconName: "download", onclick: () => downloadMarkdown(getSessionId()) }),
       ])
     : el("div", { className: "live-controls" }, [
         el("div", { className: "playback-controls" }, [pauseButton, muteButton, el("label", { className: "volume-control" }, [volume])]),
         interventionForm,
         el("div", { className: "utility-controls" }, [
-          el("button", { type: "button", className: "control-button", title: "Painel técnico", "aria-label": "Mostrar ou ocultar painel técnico", "aria-pressed": String(state.technicalOpen), onclick: () => store.set({ technicalOpen: !store.get().technicalOpen }) }, [icon("settings")]),
-          el("button", { type: "button", className: "control-button", title: "Encerrar sessão", "aria-label": "Encerrar sessão", onclick: stopCurrentSession }, [icon("stop")]),
+          el("button", { type: "button", className: "control-button", title: "Olho do Oráculo", "aria-label": "Mostrar ou ocultar Olho do Oráculo", "aria-pressed": String(state.technicalOpen), onclick: () => store.set({ technicalOpen: !store.get().technicalOpen }) }, [icon("settings")]),
+          el("button", { type: "button", className: "control-button", title: "Encerrar o Conselho", "aria-label": "Encerrar o Conselho", onclick: stopCurrentSession }, [icon("stop")]),
         ]),
       ]);
   return el("section", { className: "page live-page", "aria-labelledby": "live-title" }, [
-    el("header", { className: "live-header" }, [el("div", { className: "live-topic" }, [el("p", { className: "eyebrow", text: `${state.transcript.length} / ${session.max_turns || state.config.max_turns} falas · ${formatSeconds(elapsedSeconds)}` }), el("h1", { id: "live-title", text: session.topic || state.topic })]), el("span", { className: "live-indicator" }, [el("i"), el("span", { text: completed ? "ARQUIVO · LOCAL" : "AO VIVO · LOCAL" })])]),
+    el("header", { className: "live-header" }, [el("div", { className: "live-topic" }, [el("p", { className: "eyebrow", text: `${state.transcript.length} / ${session.max_turns || state.config.max_turns} falas · ${formatSeconds(elapsedSeconds)}` }), el("h1", { id: "live-title", text: session.topic || state.topic })]), el("span", { className: "live-indicator" }, [el("i"), el("span", { text: completed ? "CRÔNICA · LOCAL" : "CONSELHO EM CURSO" })])]),
     el("div", { className: "council-strip", "aria-label": "Participantes" }, participants.map((character) => el("span", { className: `council-member${charId(character) === charId(currentSpeaker || {}) ? " active" : ""}`, style: `--character:${safeColor(character.color)};--character-soft:${safeColor(character.color)}22` }, [el("span", { text: character.symbol || "◇" }), el("span", { text: character.name })]))),
     state.interventionNotice ? el("div", { className: "intervention-banner", role: "status", text: state.interventionNotice }) : null,
     el("div", { className: `discussion-layout${state.technicalOpen ? " with-tech" : ""}` }, [el("div", {}, [transcript, backPresent, completed ? synthesisPanel(session.final_synthesis) : null]), technicalPanel()]),
@@ -732,7 +801,7 @@ function synthesisPanel(synthesis) {
     el("div", { className: "panel-section" }, [
       el("p", { className: "eyebrow", text: "Memória do conselho" }),
       el("h2", { id: "synthesis-title", text: "Síntese final" }),
-      el("p", { text: synthesis.summary || "A sessão foi concluída sem uma síntese textual disponível." }),
+      el("p", { text: synthesis.summary || "A crônica foi selada sem uma síntese textual disponível." }),
     ]),
   ]);
   sections.forEach(([title, items]) => {
@@ -760,8 +829,8 @@ function technicalPairs() {
 function technicalPanel() {
   const pairs = technicalPairs();
   const list = el("dl", { className: "tech-list" });
-  pairs.forEach(([key, name, value]) => list.append(el("dt", { text: name }), el("dd", { text: String(value), dataset: { techKey: key } })));
-  return el("aside", { className: "tech-panel", "aria-label": "Métricas técnicas" }, [el("div", { className: "tech-card" }, [el("h2", { text: "Observatório local" }), list])]);
+  pairs.forEach(([key, name, value]) => list.append(el("dt", { text: technicalLabels[key] || name }), el("dd", { text: String(value), dataset: { techKey: key } })));
+  return el("aside", { className: "tech-panel", "aria-label": "Olho do Oráculo" }, [el("div", { className: "tech-card" }, [el("h2", { text: "OLHO DO ORÁCULO" }), list])]);
 }
 
 function updateTechnicalPanel() {
@@ -774,31 +843,31 @@ function updateTechnicalPanel() {
 function renderArchive() {
   const sessions = store.get().sessions;
   const list = el("div", { className: "archive-list" });
-  if (!sessions.length) list.append(el("div", { className: "empty-state" }, [el("strong", { text: "O arquivo está silencioso" }), el("span", { text: "As sessões criadas neste computador aparecerão aqui." }), el("br"), button("Convocar um conselho", { className: "button button-secondary", onclick: () => navigate("home", "inicio") })]));
+  if (!sessions.length) list.append(el("div", { className: "empty-state" }, [el("strong", { text: "NENHUMA CRÔNICA FOI SELADA" }), el("span", { text: "Os conselhos encerrados aparecerão aqui." }), el("br"), button("Convocar o Conselho", { className: "button button-secondary", onclick: () => navigate("home", "inicio") })]));
   sessions.forEach((session) => {
     const id = getSessionId(session);
     const status = getSessionState(session);
     const participantNames = normalizeList(session.participants || session.characters, ["items"]).map((item) => item.name || characterById(item.character_id || item)?.name || item).filter(Boolean).join(" · ");
     const actions = [
-      button("Abrir", { className: "button-ghost", onclick: () => openSavedSession(id) }),
+      button("Consultar", { className: "button-ghost", onclick: () => openSavedSession(id) }),
       button("Ouvir", { className: "button-ghost", iconName: "play", onclick: () => replaySavedSession(id) }),
-      button("Markdown", { className: "button-ghost", iconName: "download", onclick: () => downloadMarkdown(id) }),
+      button("Selar", { className: "button-ghost", iconName: "download", onclick: () => downloadMarkdown(id) }),
     ];
-    if (resumableStates.has(status)) actions.push(button("Continuar", { className: "button button-secondary", iconName: "refresh", onclick: () => continueSession(id) }));
-    actions.push(el("button", { type: "button", className: "control-button", title: "Excluir sessão", "aria-label": `Excluir sessão ${session.topic || "sem título"}`, onclick: () => deleteSavedSession(id, session.topic) }, [icon("trash")]));
+    if (resumableStates.has(status)) actions.push(button("Reabrir", { className: "button button-secondary", iconName: "refresh", onclick: () => continueSession(id) }));
+    actions.push(el("button", { type: "button", className: "control-button", title: "Apagar dos Registros", "aria-label": `Excluir sessão ${session.topic || "sem título"}`, onclick: () => deleteSavedSession(id, session.topic) }, [icon("trash")]));
     list.append(el("article", { className: "session-card" }, [
-      el("div", {}, [el("h2", { text: session.topic || "Sessão sem tema" }), el("div", { className: "session-meta" }, [el("span", { text: formatDate(session.created_at) }), el("span", { text: `${session.current_turn || session.turn_count || 0} falas` }), el("span", { text: session.model || "modelo local" }), statusPill(statusLabel(status), status === "completed" ? "ok" : status === "error" ? "error" : "warn")]), participantNames ? el("p", { className: "session-participants", text: participantNames }) : null]),
+      el("div", {}, [el("h2", { text: session.topic || "Crônica sem tema" }), el("div", { className: "session-meta" }, [el("span", { text: formatDate(session.created_at) }), el("span", { text: `${session.current_turn || session.turn_count || 0} falas` }), el("span", { text: session.model || "mente local" }), statusPill(statusLabel(status), status === "completed" ? "ok" : status === "error" ? "error" : "warn")]), participantNames ? el("p", { className: "session-participants", text: participantNames }) : null]),
       el("div", { className: "session-actions" }, actions),
     ]));
   });
   return el("section", { className: "page", "aria-labelledby": "archive-title" }, [
-    el("div", { className: "page-heading" }, [el("p", { className: "eyebrow", text: "Memória local" }), el("h1", { id: "archive-title", text: "Arquivo de sessões" }), el("p", { text: "Transcrições, intervenções e sínteses permanecem somente no diretório runtime desta instalação." })]),
+    el("div", { className: "page-heading" }, [el("p", { className: "eyebrow", text: "Memória local" }), el("h1", { id: "archive-title", text: "Crônicas Anteriores" }), el("p", { text: "Transcrições, intervenções, vozes e sínteses permanecem somente nesta instalação." })]),
     list,
   ]);
 }
 
 function statusLabel(status) {
-  const labels = { created: "criada", preparing: "preparando", ready: "pronta", running: "em curso", paused: "pausada", stopping: "encerrando", completed: "concluída", interrupted: "interrompida", error: "erro" };
+  const labels = { created: "círculo traçado", preparing: "limiar aberto", ready: "conselho reunido", running: "em curso", paused: "rito suspenso", stopping: "selando", completed: "crônica selada", interrupted: "conselho disperso", error: "círculo rompido" };
   return labels[status] || status;
 }
 
@@ -869,12 +938,12 @@ async function replayCurrentTranscript() {
   const id = getSessionId();
   const turns = replayableTurns(store.get().transcript, id);
   if (!turns.length) {
-    toast("Nenhum áudio local disponível para esta sessão.", "info");
+    toast("Nenhuma voz local disponível para esta crônica.", "info");
     return;
   }
   const unlocked = await player.unlock();
   if (!unlocked) {
-    store.set({ recoveryNotice: "O navegador bloqueou o áudio. Use Continuar para autorizar a reprodução.", paused: true });
+    store.set({ recoveryNotice: "O navegador bloqueou as vozes. Use Retomar para autorizar a reprodução.", paused: true });
     return;
   }
   player.stop();
@@ -888,19 +957,19 @@ async function replayCurrentTranscript() {
     if (player.enqueue(turn, turn.audio_url)) ids.add(turnId(turn));
   });
   store.set({ queuedTurnIds: ids, paused: false, recoveryNotice: "" }, { silent: true });
-  toast(`Reproduzindo ${turns.length} falas do arquivo.`, "success");
+  toast(`Reproduzindo ${turns.length} falas da crônica.`, "success");
 }
 
 async function replaySingleTurn(turn) {
   const id = getSessionId();
   const audioUrl = audioUrlForTurn(turn, id);
   if (!audioUrl || !canReplayTurn(turn)) {
-    toast("Esta fala não tem áudio local disponível.", "info");
+    toast("Esta fala não tem voz local disponível.", "info");
     return;
   }
   const unlocked = await player.unlock();
   if (!unlocked) {
-    store.set({ recoveryNotice: "O navegador bloqueou o áudio. Use Continuar para autorizar a reprodução.", paused: true });
+    store.set({ recoveryNotice: "O navegador bloqueou as vozes. Use Retomar para autorizar a reprodução.", paused: true });
     return;
   }
   player.stop();
@@ -942,7 +1011,7 @@ async function restoreSession(id) {
         ...(detail.buffer || {}),
         target_turns: detail.buffer_mode === "seguro" ? 10 : detail.buffer_mode === "economico" ? 5 : 8,
       },
-      recoveryNotice: status === "running" ? "A página foi restaurada. Use Continuar para reautorizar a voz local." : "",
+      recoveryNotice: status === "running" ? "A página foi restaurada. Use Retomar para reautorizar a voz local." : "",
     });
     if (reconnect) socket.connect(id);
   } catch (error) {
@@ -977,11 +1046,11 @@ async function continueSession(id) {
 }
 
 async function deleteSavedSession(id, topic) {
-  if (!confirm(`Excluir definitivamente a sessão “${topic || "sem título"}” e seus áudios locais?`)) return;
+  if (!confirm(`Apagar definitivamente a crônica “${topic || "sem título"}” e suas vozes locais?`)) return;
   try {
     await api.deleteSession(id);
     store.set({ sessions: store.get().sessions.filter((session) => getSessionId(session) !== id) });
-    toast("Sessão excluída do arquivo local.", "success");
+    toast("Crônica apagada dos registros locais.", "success");
   } catch (error) {
     toast(readableError(error), "error");
   }
@@ -1019,7 +1088,7 @@ async function resumeCurrentSession() {
 async function stopCurrentSession() {
   const id = getSessionId();
   if (!id) return navigate("home", "inicio");
-  if (!confirm("Encerrar esta sessão? As falas válidas serão preservadas e a síntese será gerada localmente.")) return;
+  if (!confirm("Encerrar este conselho? As falas válidas serão preservadas e a síntese será gerada localmente.")) return;
   const previousStatus = getSessionState();
   try {
     player.stop();
@@ -1052,6 +1121,8 @@ function render() {
   else if (state.screen === "archive") page = renderArchive();
   else page = renderHome();
   app.replaceChildren(page);
+  if (state.screen === "preparing") startPreparationPhraseRotation();
+  else stopPreparationPhraseRotation();
   if (state.screen === "live") scrollDialogueToBottom();
 }
 
@@ -1132,7 +1203,7 @@ function openCharacterModal(character, duplicate = false) {
     if (data.name.length < 2) return "O nome precisa ter pelo menos 2 caracteres.";
     if (!data.symbol) return "Escolha um símbolo curto.";
     if (data.short_description.length < 10) return "A descrição precisa ter pelo menos 10 caracteres.";
-    if (data.agent_prompt.length < 20) return "O prompt precisa descrever o raciocínio em pelo menos 20 caracteres.";
+    if (data.agent_prompt.length < 20) return "A essência precisa descrever o raciocínio em pelo menos 20 caracteres.";
     if (!/^#[0-9A-F]{6}$/.test(data.color)) return "A cor deve usar o formato #RRGGBB.";
     if (!/^pt(?:-br)?(?:\+[a-z][0-9]?)?$/i.test(data.tts.voice)) return "Use uma voz como pt-br+m1, pt-br+f2 ou pt.";
     if (data.tts.speed < 80 || data.tts.speed > 300 || data.tts.pitch < 0 || data.tts.pitch > 99 || data.tts.amplitude < 0 || data.tts.amplitude > 200 || data.tts.gap < 0 || data.tts.gap > 100) return "Revise os limites numéricos do perfil de voz.";
@@ -1144,7 +1215,7 @@ function openCharacterModal(character, duplicate = false) {
     try {
       await player.unlock();
       const url = await api.previewVoice({ character: data, name: data.name, tts: data.tts });
-      if (!url) throw new Error("A prévia não retornou áudio.");
+      if (!url) throw new Error("A prévia não retornou voz.");
       await new Audio(url).play();
     } catch (error) { formError.textContent = readableError(error); } finally { control.disabled = false; }
   };
@@ -1153,14 +1224,14 @@ function openCharacterModal(character, duplicate = false) {
     control.disabled = true;
     try {
       if (editing) await api.updateCustomCharacter(charId(character), data); else await api.createCustomCharacter(data);
-      await refreshCharacters(); close(); toast(editing ? "Personagem atualizado." : "Personagem criado no catálogo local.", "success");
+      await refreshCharacters(); close(); toast(editing ? "Arquétipo atualizado." : "Arquétipo criado no catálogo local.", "success");
     } catch (error) { formError.textContent = readableError(error); } finally { control.disabled = false; }
   };
   const closeButton = el("button", { type: "button", className: "modal-close", "aria-label": "Fechar", onclick: close }, [icon("close")]);
-  const testButton = button("Testar voz", { className: "button button-secondary" }); testButton.addEventListener("click", () => test(testButton));
-  const generateAvatarButton = button("Gerar avatar com IA", { className: "button button-secondary" });
+  const testButton = button("Ouvir a Voz", { className: "button button-secondary" }); testButton.addEventListener("click", () => test(testButton));
+  const generateAvatarButton = button("Moldar Semblante", { className: "button button-secondary" });
   generateAvatarButton.addEventListener("click", async () => {
-    if (!character?.id) return formError.textContent = "Salve o personagem antes de gerar avatar.";
+    if (!character?.id) return formError.textContent = "Sele o arquétipo antes de moldar o semblante.";
     if (!confirm("Gerar avatar com IA usa a API paga configurada no backend. Continuar?")) return;
     generateAvatarButton.disabled = true;
     try {
@@ -1168,28 +1239,28 @@ function openCharacterModal(character, duplicate = false) {
       const generated = result?.avatar_path || result?.character?.avatar_path;
       if (generated) avatarPath.value = generated;
       await refreshCharacters();
-      toast("Avatar gerado e salvo localmente.", "success");
+      toast("Semblante moldado e salvo localmente.", "success");
     } catch (error) {
       formError.textContent = readableError(error);
     } finally {
       generateAvatarButton.disabled = false;
     }
   });
-  const saveButton = button(editing ? "Salvar alterações" : "Criar personagem"); saveButton.addEventListener("click", () => save(saveButton));
+  const saveButton = button(editing ? "Selar Alterações" : "Selar Arquétipo"); saveButton.addEventListener("click", () => save(saveButton));
   const actions = [testButton];
   if (editing) actions.push(generateAvatarButton);
-  if (editing) actions.push(button("Excluir", { className: "button button-danger", onclick: async () => {
+  if (editing) actions.push(button("Apagar dos Registros", { className: "button button-danger", onclick: async () => {
     if (!confirm(`Excluir o personagem personalizado “${character.name}”?`)) return;
-    try { await api.deleteCustomCharacter(charId(character)); store.setSelected(store.get().selectedIds.filter((id) => id !== charId(character)), { silent: true }); await refreshCharacters(); close(); toast("Personagem excluído.", "success"); } catch (error) { formError.textContent = readableError(error); }
+    try { await api.deleteCustomCharacter(charId(character)); store.setSelected(store.get().selectedIds.filter((id) => id !== charId(character)), { silent: true }); await refreshCharacters(); close(); toast("Arquétipo apagado.", "success"); } catch (error) { formError.textContent = readableError(error); }
   } }));
-  actions.push(button("Cancelar", { className: "button-ghost", onclick: close }), saveButton);
+  actions.push(button("Abandonar Ritual", { className: "button-ghost", onclick: close }), saveButton);
   dialog.append(
-    el("div", { className: "modal-header" }, [el("div", {}, [el("p", { className: "eyebrow", text: editing ? "Edição local" : duplicate ? "Duplicar interpretação" : "Nova interpretação" }), el("h2", { id: "character-modal-title", text: editing ? `Editar ${character.name}` : "Criar personagem" })]), closeButton]),
-    el("div", { className: "form-grid" }, [field("Nome", name), field("Símbolo", symbol, "Um caractere Unicode ou símbolo curto."), field("Categoria", category), field("Cor", el("div", { className: "color-input-row" }, [color, colorText])), field("Descrição", description), field("Prompt do agente", prompt, "Defina como a voz raciocina; não escreva uma fala pronta.")]),
-    el("h3", { text: "Avatar" }),
+    el("div", { className: "modal-header" }, [el("div", {}, [el("p", { className: "eyebrow", text: editing ? "Arquétipo local" : duplicate ? "Duplicar interpretação" : "Nova entidade" }), el("h2", { id: "character-modal-title", text: editing ? `Forjar ${character.name}` : "Forjar Arquétipo" })]), closeButton]),
+    el("div", { className: "form-grid" }, [field("Nome pelo qual será chamado", name), field("Símbolo", symbol, "Um caractere Unicode ou símbolo curto."), field("Categoria", category), field("Cor", el("div", { className: "color-input-row" }, [color, colorText])), field("Descrição", description), field("Essência e modo de pensar", prompt, "Defina como a voz raciocina; não escreva uma fala pronta.")]),
+    el("h3", { text: "Semblante" }),
     el("p", { className: "muted", text: "A geração por IA é opcional, paga e só usa a chave configurada no backend. Você também pode informar manualmente um caminho local iniciado por /static/." }),
-    el("div", { className: "form-grid" }, [field("Caminho/URL do avatar", avatarPath, "Ex.: /static/assets/avatars/128/personagem.png"), field("Descrição visual", visualDescription, "Traços físicos e roupa, sem prompt de diálogo."), field("Tags visuais", visualTags, "Separadas por vírgula."), field("Evitar no avatar", negativeNotes, "Separados por vírgula.")]),
-    el("h3", { text: "Perfil eSpeak NG" }),
+    el("div", { className: "form-grid" }, [field("Caminho/URL do semblante", avatarPath, "Ex.: /static/assets/avatars/128/personagem.png"), field("Semblante", visualDescription, "Traços físicos e roupa, sem prompt de diálogo."), field("Marcas visuais", visualTags, "Separadas por vírgula."), field("Evitar no semblante", negativeNotes, "Separados por vírgula.")]),
+    el("h3", { text: "Perfil de voz" }),
     el("div", { className: "form-grid" }, [field("Voz / variante", voice), field("Velocidade", speed), field("Tom", pitch), field("Amplitude", amplitude), field("Pausa", gap)]),
     formError,
     el("div", { className: "modal-actions" }, actions),
@@ -1210,7 +1281,7 @@ async function openSettingsModal() {
   const espeak = el("input", { value: settings.espeak_path || "" }); espeak.value = settings.espeak_path || "";
   const detailed = el("input", { type: "checkbox", checked: Boolean(settings.detailed_logs) });
   const error = el("p", { className: "error-text", role: "alert" });
-  const saveButton = button("Salvar configurações");
+  const saveButton = button("Selar Configurações");
   saveButton.addEventListener("click", async () => {
     const url = ollama.value.trim();
     if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/i.test(url)) { error.textContent = "Por segurança, o Ollama deve apontar para 127.0.0.1 ou localhost."; return; }
@@ -1221,7 +1292,7 @@ async function openSettingsModal() {
       toast(result?.restart_required ? "Configurações salvas. Reinicie o servidor para aplicá-las." : "Configurações locais salvas.", "success", 6500);
     } catch (reason) { error.textContent = readableError(reason); } finally { saveButton.disabled = false; }
   });
-  dialog.append(el("div", { className: "modal-header" }, [el("div", {}, [el("p", { className: "eyebrow", text: "Infraestrutura local" }), el("h2", { id: "settings-title", text: "Configurações" })]), el("button", { type: "button", className: "modal-close", "aria-label": "Fechar", onclick: close }, [icon("close")])]), field("Endpoint Ollama", ollama, "Somente endereços locais são aceitos pela interface."), field("Modelo preferido", model, "Deixe vazio para seleção automática."), field("Caminho do eSpeak NG", espeak, "Deixe vazio para detecção automática."), el("div", { className: "switch-row" }, [el("div", {}, [el("strong", { text: "Logs detalhados" }), el("br"), el("small", { className: "muted", text: "Desligado por padrão para preservar intervenções privadas." })]), detailed]), error, el("div", { className: "modal-actions" }, [button("Cancelar", { className: "button-ghost", onclick: close }), saveButton]));
+  dialog.append(el("div", { className: "modal-header" }, [el("div", {}, [el("p", { className: "eyebrow", text: "Preparar o rito" }), el("h2", { id: "settings-title", text: "Configurações locais" })]), el("button", { type: "button", className: "modal-close", "aria-label": "Fechar", onclick: close }, [icon("close")])]), field("Endereço do Oráculo", ollama, "Somente endereços locais são aceitos pela interface."), field("Mente preferida", model, "Deixe vazio para seleção automática."), field("Caminho das vozes", espeak, "Deixe vazio para detecção automática."), el("div", { className: "switch-row" }, [el("div", {}, [el("strong", { text: "Registros detalhados" }), el("br"), el("small", { className: "muted", text: "Desligado por padrão para preservar intervenções privadas." })]), detailed]), error, el("div", { className: "modal-actions" }, [button("Abandonar Ritual", { className: "button-ghost", onclick: close }), saveButton]));
   modal.append(dialog); modalRoot.append(modal); ollama.focus(); modal.addEventListener("click", (event) => { if (event.target === modal) close(); }); dialog.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
 }
 
@@ -1260,7 +1331,7 @@ socket.addEventListener("status", (event) => {
 });
 socket.addEventListener("preparation_progress", (event) => {
   const payload = event.detail;
-  const statusMessage = payload.status_message || payload.statusMessage || "";
+  const statusMessage = narrativeStatusMessage(payload.status_message || payload.statusMessage || "");
   const currentCharacterId = payload.current_character_id || payload.current_speaker_id || "";
   const current = store.get();
   const sameReasoning =
@@ -1281,7 +1352,7 @@ socket.addEventListener("buffer_metrics", (event) => {
   const recovery = Boolean(valueOf(metrics, "recovery_mode", "is_recovering"));
   const current = store.get();
   const previousNotice = current.recoveryNotice;
-  const recoveryNotice = recovery ? "O raciocínio continua em segundo plano." : previousNotice === "O raciocínio continua em segundo plano." ? "" : previousNotice;
+  const recoveryNotice = recovery ? "As próximas palavras ainda estão tomando forma." : previousNotice === "As próximas palavras ainda estão tomando forma." ? "" : previousNotice;
   const preparing = current.screen === "preparing";
   const liveWithoutVisibleChange = current.screen === "live" && recoveryNotice === previousNotice;
   store.set({
@@ -1295,7 +1366,7 @@ socket.addEventListener("buffer_metrics", (event) => {
 socket.addEventListener("turn_ready", (event) => {
   queueTurn(event.detail);
   const notice = store.get().recoveryNotice || "";
-  if (notice.includes("está raciocinando") || notice.includes("está formulando") || notice.includes("O raciocínio continua")) {
+  if (notice.includes("está raciocinando") || notice.includes("está formulando") || notice.includes("As próximas palavras")) {
     store.set({ recoveryNotice: "", recoveryCharacterId: "", recoveryStartedAt: 0 });
   }
 });
@@ -1350,7 +1421,7 @@ socket.addEventListener("playback_command", (event) => {
   const command = event.detail.command || event.detail.action;
   if (command === "pause") player.pause();
   if (command === "wait") {
-    store.set({ recoveryNotice: event.detail.message || "O raciocínio continua em segundo plano.", recoveryStartedAt: store.get().recoveryStartedAt || Date.now() });
+    store.set({ recoveryNotice: event.detail.message || "As próximas palavras ainda estão tomando forma.", recoveryStartedAt: store.get().recoveryStartedAt || Date.now() });
   }
   if (command === "start" && player.unlocked && (store.get().activeSession?.auto_tts ?? store.get().config.auto_tts)) player.resume();
   if (command === "resume" || command === "play") {
@@ -1374,12 +1445,12 @@ socket.addEventListener("summary_updated", (event) => store.set({ metrics: { ...
 socket.addEventListener("session_completed", (event) => {
   player.stop({ clearQueue: false });
   store.set({ activeSession: { ...store.get().activeSession, ...(event.detail.session || {}), final_synthesis: event.detail.synthesis || store.get().activeSession?.final_synthesis, status: "completed" }, recoveryNotice: "A síntese final foi salva no arquivo local.", recoveryCharacterId: "", recoveryStartedAt: 0 });
-  toast("Sessão concluída e Markdown salvo.", "success");
+  toast("A crônica foi selada.", "success");
 });
 socket.addEventListener("warning", (event) => {
-  const message = event.detail.message || "O motor local informou uma condição incomum.";
+  const message = narrativeStatusMessage(event.detail.message || "O círculo encontrou uma condição incomum.");
   const currentId = store.get().preparation?.current_character_id || store.get().metrics?.next_agent || "";
-  if (event.detail.code === "BUFFER_STARVATION") store.set({ recoveryNotice: "O raciocínio continua em segundo plano.", recoveryCharacterId: currentId, recoveryStartedAt: store.get().recoveryStartedAt || Date.now() });
+  if (event.detail.code === "BUFFER_STARVATION") store.set({ recoveryNotice: "As próximas palavras ainda estão tomando forma.", recoveryCharacterId: currentId, recoveryStartedAt: store.get().recoveryStartedAt || Date.now() });
   else store.set({ recoveryNotice: message, recoveryCharacterId: currentId, recoveryStartedAt: Date.now() });
 });
 socket.addEventListener("error", (event) => toast(event.detail.message || "Falha na sessão local.", "error", 6500));
@@ -1402,7 +1473,7 @@ player.addEventListener("progress", (event) => {
 });
 player.addEventListener("blocked", () => {
   store.set({ recoveryNotice: "O navegador bloqueou o áudio. Use Continuar para autorizar a reprodução.", paused: true });
-  toast("O navegador bloqueou a reprodução automática. Pressione Continuar.", "error");
+  toast("O navegador bloqueou as vozes automáticas. Pressione Retomar.", "error");
 });
 player.addEventListener("audioerror", (event) => {
   const turn = event.detail.turn || {};
@@ -1412,7 +1483,7 @@ player.addEventListener("audioerror", (event) => {
   store.set({ finishedTurnIds: finished, queuedTurnIds: new Set([...store.get().queuedTurnIds].filter((item) => item !== id)) });
   socket.send("turn_started", { turn_id: id, audio_error: true });
   socket.send("turn_finished", { turn_id: id, audio_error: true });
-  toast("Um arquivo de voz não pôde ser reproduzido; a fala foi preservada em texto e o debate continuou.", "error");
+  toast("Uma voz não pôde ser reproduzida; a fala foi preservada em texto e o debate continuou.", "error");
 });
 
 document.getElementById("brand-home").addEventListener("click", async () => {

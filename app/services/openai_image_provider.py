@@ -53,7 +53,19 @@ class OpenAIImageProvider(ImageProvider):
                 raise AvatarGenerationError(str(exc), code="TRANSIENT_IMAGE_API_FAILURE") from exc
             except APIStatusError as exc:
                 message = str(getattr(exc, "message", "") or exc)
-                if "model" in message.lower():
+                body = getattr(exc, "body", None)
+                code = ""
+                param = ""
+                if isinstance(body, dict):
+                    code = str(body.get("code") or body.get("error", {}).get("code") or "")
+                    param = str(body.get("param") or body.get("error", {}).get("param") or "")
+                lowered = message.lower()
+                if param or code == "invalid_value":
+                    detail = message
+                    if isinstance(body, dict):
+                        detail = str(body.get("message") or body.get("error", {}).get("message") or message)
+                    raise AvatarGenerationError(detail, code="IMAGE_API_INVALID_PARAMETER") from exc
+                if "model" in lowered or code in {"model_not_found", "model_not_available"}:
                     raise AvatarGenerationError(
                         f"Modelo de imagem indisponível: {request.model}. Altere OPENAI_IMAGE_MODEL.",
                         code="IMAGE_MODEL_UNAVAILABLE",

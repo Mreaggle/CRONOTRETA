@@ -761,6 +761,10 @@
     "avoid": ["medo irracional", "progresso cego", "certeza sem medição"],
     "participation_weight": 1,
     "color": "#5D94A4",
+    "avatar_subject": "A dignified early twentieth century woman scientist inspired by Marie Curie",
+    "visual_description": "Pale-skinned woman scientist with hair neatly tied back, calm focused expression, modest dark high-collar dress or simple lab coat, holding one small glass vial. Minimal solid colors, no glow, no radiation symbol, no hazardous scene.",
+    "visual_tags": ["woman scientist", "hair tied back", "modest dark dress", "simple lab coat", "small glass vial"],
+    "avatar_negative_notes": ["no radiation symbol", "no green glow", "no laboratory accident", "no injury", "no sickness imagery"],
     "tts": {"voice": "pt-br+f1", "speed": 154, "pitch": 86, "amplitude": 152, "gap": 6}
   }
 ]
