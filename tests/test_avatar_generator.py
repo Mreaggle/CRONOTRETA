@@ -81,6 +81,15 @@ def test_prompt_uses_visual_fields_without_agent_prompt(tmp_path) -> None:
     assert "agent_prompt" not in prompt
 
 
+def test_prompt_can_use_avatar_subject_instead_of_character_name(tmp_path) -> None:
+    gen = generator(tmp_path)
+    character = gen.load_characters()[0]
+    character["avatar_subject"] = "A neutral symbolic teacher"
+    prompt = gen.build_prompt(character)
+    assert "A neutral symbolic teacher" in prompt
+    assert "Jesus Cristo" not in prompt
+
+
 def test_dry_run_does_not_call_provider(tmp_path) -> None:
     provider = FakeProvider()
     gen = generator(tmp_path, provider)

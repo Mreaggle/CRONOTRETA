@@ -13,6 +13,7 @@ venv/
 .env
 .env.*
 !.env.example
+gpt.env
 .idea/
 .vscode/
 .agents/
@@ -25,6 +26,7 @@ runtime/*.db
 runtime/*.db-*
 runtime/settings.json
 runtime/custom_characters.json
+runtime/avatar-jobs/*
 runtime/sessions/*
 runtime/audio/*
 runtime/logs/*

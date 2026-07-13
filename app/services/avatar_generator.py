@@ -234,7 +234,7 @@ class AvatarGenerator:
 
     @staticmethod
     def _descriptor(character: dict[str, Any]) -> str:
-        name = str(character.get("name", "")).strip()
+        name = str(character.get("avatar_subject") or character.get("name", "")).strip()
         short = str(character.get("short_description", "")).strip()
         return f"{name}, represented as {short[:220]}".strip(" ,")
 
